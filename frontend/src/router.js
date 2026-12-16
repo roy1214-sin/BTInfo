@@ -4,6 +4,7 @@ import { auth } from './store'
 
 const routes = [
   { path: '/login', component: () => import('./views/Login.vue'), meta: { public: true } },
+  { path: '/register', component: () => import('./views/RegisterView.vue'), meta: { public: true } },
   {
     path: '/',
     component: () => import('./views/UserLayout.vue'),
@@ -44,7 +45,8 @@ const router = createRouter({
 router.beforeEach(async (to) => {
   if (to.meta.public) return true
   if (!getToken()) return { path: '/login', query: { redirect: to.fullPath } }
-  if (!auth.user) {
+  // 登录后 store 只 set 了 user、未 set quota；这里在缺 user 或缺 quota 时都补拉一次，避免配额一直“加载中”
+  if (!auth.user || !auth.quota) {
     try {
       await auth.loadMe()
     } catch (e) {

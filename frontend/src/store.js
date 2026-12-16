@@ -17,6 +17,8 @@ export const auth = reactive({
     const d = await api.post('/auth/login', { username, password })
     setToken(d.token)
     this.user = d.user
+    // 登录响应只含 user，不含 quota；这里补拉一次 /auth/me，避免工作台配额一直“加载中”直到刷新
+    try { await this.loadMe() } catch (e) { /* ignore */ }
     return d
   },
   async logout() {

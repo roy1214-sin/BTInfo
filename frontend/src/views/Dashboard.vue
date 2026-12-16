@@ -83,7 +83,7 @@ const quotaRows = computed(() => {
 
 onMounted(async () => {
   try {
-    if (!auth.user) await auth.loadMe()
+    if (!auth.user || !auth.quota) await auth.loadMe()
   } catch (e) { /* ignore */ }
   try {
     const d = await api.get('/api/announcements/current')

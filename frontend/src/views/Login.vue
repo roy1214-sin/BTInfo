@@ -13,7 +13,8 @@
       </div>
       <div v-if="error" class="notice err">{{ error }}</div>
       <button :disabled="loading" @click="submit">{{ loading ? '登录中…' : '登录' }}</button>
-      <p class="muted" style="margin-top:14px;font-size:12px;">离线时核心功能不可用，请保持联网。</p>
+      <router-link to="/register" class="reg-link">还没有账号？去注册</router-link>
+      <p class="muted" style="margin-top:10px;font-size:12px;">离线时核心功能不可用，请保持联网。</p>
     </div>
   </div>
 </template>
@@ -48,3 +49,14 @@ async function submit() {
   }
 }
 </script>
+
+<style scoped>
+.reg-link {
+  display: block;
+  margin-top: 14px;
+  font-size: 13px;
+  color: #2563eb;
+  text-decoration: none;
+}
+.reg-link:hover { text-decoration: underline; }
+</style>

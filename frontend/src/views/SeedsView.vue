@@ -72,6 +72,7 @@
             <td class="muted">{{ fmtTime(t.updated_at) }}</td>
             <td>
               <button class="small ghost" @click="openDetail(t)">详情</button>
+              <button class="small ghost" @click="openEdit(t)">编辑</button>
               <button class="small" @click="download(t)">下载</button>
               <button class="small ghost" @click="renameTorrent(t)">重命名</button>
               <button class="small danger" @click="deleteTorrent(t)">删除</button>
@@ -126,6 +127,47 @@
 
         <div class="row" style="justify-content:flex-end;margin-top:18px;">
           <button class="ghost" @click="detailOpen = false">关闭</button>
+        </div>
+      </div>
+    </div>
+    <div v-if="editOpen && edit" class="modal-mask" @click.self="editOpen = false">
+      <div class="modal" style="width:min(820px,96vw);max-height:90vh;overflow:auto;">
+        <h3>编辑种子：{{ edit.display_name }}</h3>
+        <div v-if="editMsg" class="notice" :class="editMsgType">{{ editMsg }}</div>
+
+        <div class="field">
+          <label>显示名</label>
+          <input v-model="edit.display_name" />
+        </div>
+
+        <div class="field">
+          <label>Tracker 列表（每行一个，可增删改）</label>
+          <textarea v-model="edit.trackersText" rows="4" style="width:100%;box-sizing:border-box;"></textarea>
+        </div>
+
+        <h3 style="margin-top:12px;">文件（{{ edit.files.length }} 个，可改名）</h3>
+        <table v-if="edit.files.length">
+          <thead><tr><th>#</th><th>路径</th><th>大小</th></tr></thead>
+          <tbody>
+            <tr v-for="(f, i) in edit.files" :key="i">
+              <td>{{ i }}</td>
+              <td><input v-model="f.path" style="width:100%;box-sizing:border-box;" /></td>
+              <td>{{ fmtSize(f.size) }}</td>
+            </tr>
+          </tbody>
+        </table>
+        <p v-else class="muted">无文件信息</p>
+
+        <p v-if="editPreview" class="muted" style="font-size:12px;margin-top:10px;">
+          预览：{{ (editPreview.changed || editPreview.info_changed) ? '有改动' : '无改动' }} · infohash {{ shortHash(editPreview.old_infohash) }} → {{ editPreview.piece_length_change_unsupported ? '（不支持改 piece 长度）' : shortHash(editPreview.new_infohash) }}
+        </p>
+
+        <div class="row" style="justify-content:space-between;align-items:center;margin-top:16px;">
+          <button class="ghost small" @click="previewEdit" :disabled="editBusy">预览变更</button>
+          <div class="row">
+            <button class="ghost" @click="editOpen = false">取消</button>
+            <button @click="saveEdit" :disabled="editBusy">{{ editBusy ? '保存中…' : '保存' }}</button>
+          </div>
         </div>
       </div>
     </div>
@@ -285,6 +327,62 @@ async function download(t) {
     a.remove()
     setTimeout(() => URL.revokeObjectURL(a.href), 1000)
   } catch (e) { notify(e.message, 'err') }
+}
+
+const editOpen = ref(false)
+const edit = ref(null)
+const editPreview = ref(null)
+const editBusy = ref(false)
+const editMsg = ref('')
+const editMsgType = ref('ok')
+
+function shortHash(h) { return h ? (h.slice(0, 12) + '…') : '—' }
+
+async function openEdit(t) {
+  try {
+    const info = await api.get('/seeds/' + t.id)
+    edit.value = {
+      id: t.id,
+      display_name: info.torrent.display_name,
+      trackersText: (info.trackers || []).join(String.fromCharCode(10)),
+      files: (info.files || []).map((f) => ({ index: f.index, path: f.path, origPath: f.path, size: f.size }))
+    }
+    editPreview.value = null
+    editMsg.value = ''
+    editOpen.value = true
+  } catch (e) { notify(e.message, 'err') }
+}
+
+function buildEditPayload() {
+  const trackers = edit.value.trackersText.split(String.fromCharCode(10)).map((x) => x.trim()).filter(Boolean)
+  const files = edit.value.files.filter((f) => f.path && f.path !== f.origPath).map((f) => ({ index: f.index, path: f.path }))
+  return { trackers, files }
+}
+
+async function previewEdit() {
+  editBusy.value = true
+  editMsg.value = ''
+  try {
+    editPreview.value = await api.post('/seeds/' + edit.value.id + '/preview', buildEditPayload())
+  } catch (e) { editMsg.value = e.message; editMsgType.value = 'err' }
+  finally { editBusy.value = false }
+}
+
+async function saveEdit() {
+  editBusy.value = true
+  editMsg.value = ''
+  try {
+    const res = await api.post('/seeds/' + edit.value.id + '/save', buildEditPayload())
+    const cur = torrents.value.find((x) => x.id === edit.value.id)
+    if (cur && edit.value.display_name && edit.value.display_name !== cur.display_name) {
+      await api.patch('/seeds/' + edit.value.id, { display_name: edit.value.display_name })
+    }
+    editMsg.value = '保存成功' + (res && res.info_hash ? ('，infohash=' + shortHash(res.info_hash)) : '')
+    editMsgType.value = 'ok'
+    await loadTorrents()
+    setTimeout(() => { editOpen.value = false }, 700)
+  } catch (e) { editMsg.value = e.message; editMsgType.value = 'err' }
+  finally { editBusy.value = false }
 }
 
 onMounted(async () => {
