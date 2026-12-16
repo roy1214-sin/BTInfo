@@ -1,0 +1,27 @@
+# ---- Python ----
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+
+# ---- Runtime / generated data ----
+instance/
+logs/
+torrents/
+*.log
+
+# ---- Frontend ----
+frontend/node_modules/
+frontend/dist/
+
+# ---- Internal docs & QA artifacts (do NOT publish) ----
+BTInfo 项目CodeArts Agent 任务书.md
+TASK*_ACCEPTANCE.md
+scripts/
+
+# ---- OS / editor ----
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/

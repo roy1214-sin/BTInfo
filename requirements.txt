@@ -1,0 +1,9 @@
+fastapi
+uvicorn
+sqlalchemy[asyncio]
+asyncmy
+libtorrent==2.1.1
+httpx
+apscheduler
+python-multipart
+passlib[bcrypt]

@@ -1,0 +1,593 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>BTInfo 安装向导</title>
+<style>
+  :root {
+    --bg: #0f172a;
+    --panel: #1e293b;
+    --panel-2: #273449;
+    --border: #334155;
+    --text: #e2e8f0;
+    --muted: #94a3b8;
+    --primary: #2563eb;
+    --danger: #dc2626;
+    --ok: #16a34a;
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; }
+  body {
+    margin: 0;
+    font-family: "Microsoft YaHei", "PingFang SC", "Segoe UI", Arial, sans-serif;
+    background: radial-gradient(circle at 25% -10%, #16233f 0%, #0f172a 45%);
+    color: var(--text);
+    font-size: 14px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 32px 16px;
+  }
+  a { color: #60a5fa; text-decoration: none; }
+
+  .wizard {
+    width: min(980px, 100%);
+    display: grid;
+    grid-template-columns: 288px 1fr;
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 18px;
+    overflow: hidden;
+    box-shadow: 0 24px 60px rgba(0, 0, 0, .45);
+  }
+
+  /* 左侧步骤条 */
+  .steps {
+    background: linear-gradient(180deg, #16233d, #131c30);
+    padding: 30px 22px;
+    border-right: 1px solid var(--border);
+  }
+  .brand { display: flex; align-items: center; gap: 10px; margin-bottom: 4px; }
+  .brand .logo {
+    width: 36px; height: 36px; border-radius: 10px;
+    background: linear-gradient(135deg, #2563eb, #60a5fa);
+    display: flex; align-items: center; justify-content: center;
+    font-weight: 800; color: #fff; font-size: 18px;
+  }
+  .brand h1 { font-size: 18px; margin: 0; letter-spacing: .5px; }
+  .brand-sub { color: var(--muted); font-size: 12px; margin: 8px 0 26px; }
+
+  .steplist { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+  .step { display: flex; gap: 12px; padding: 11px 10px; border-radius: 10px; align-items: flex-start; }
+  .step .dot {
+    width: 28px; height: 28px; flex: none; border-radius: 50%;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 13px; font-weight: 700;
+    background: var(--panel-2); color: var(--muted); border: 1px solid var(--border);
+  }
+  .step.done .dot { background: rgba(22,163,74,.2); color: #86efac; border-color: rgba(22,163,74,.5); }
+  .step.active { background: rgba(37,99,235,.14); }
+  .step.active .dot { background: var(--primary); color: #fff; border-color: var(--primary); }
+  .step .meta b { display: block; font-size: 13.5px; font-weight: 600; }
+  .step .meta small { color: var(--muted); font-size: 11.5px; }
+  .step.pending .meta b { color: var(--muted); font-weight: 500; }
+
+  /* 右侧面板 */
+  .panel { padding: 34px 38px; display: flex; flex-direction: column; min-height: 460px; }
+  .panel-head { margin-bottom: 20px; }
+  .badge {
+    display: inline-block; font-size: 11.5px; color: #93c5fd;
+    background: rgba(37,99,235,.16); padding: 3px 10px; border-radius: 999px; margin-bottom: 10px;
+  }
+  .panel-head h2 { margin: 0 0 4px; font-size: 21px; }
+  .panel-head p { margin: 0; color: var(--muted); font-size: 13px; }
+
+  .banner { padding: 11px 14px; border-radius: 10px; font-size: 13px; margin-bottom: 16px; border: 1px solid transparent; }
+  .banner.err { background: rgba(220,38,38,.14); color: #fca5a5; border-color: rgba(220,38,38,.35); }
+  .banner.ok { background: rgba(22,163,74,.14); color: #86efac; border-color: rgba(22,163,74,.35); }
+  .banner.info { background: rgba(37,99,235,.14); color: #93c5fd; border-color: rgba(37,99,235,.35); }
+
+  .fields { display: grid; grid-template-columns: 1fr 1fr; gap: 16px 18px; margin-bottom: 4px; }
+  .field { display: flex; flex-direction: column; gap: 6px; }
+  .field.full { grid-column: 1 / -1; }
+  .field label { color: var(--muted); font-size: 12.5px; }
+  .field label .req { color: #fca5a5; margin-left: 2px; }
+  .field label .unit { color: #93c5fd; margin-left: 6px; font-size: 11px; background: rgba(37,99,235,.16); padding: 1px 7px; border-radius: 999px; font-weight: 400; }
+  .field .hint { color: var(--muted); font-size: 11.5px; }
+  input {
+    background: var(--panel-2); border: 1px solid var(--border); color: var(--text);
+    border-radius: 9px; padding: 10px 12px; font-size: 14px; outline: none;
+    font-family: inherit; width: 100%;
+  }
+  input:focus { border-color: var(--primary); box-shadow: 0 0 0 3px rgba(37,99,235,.18); }
+  input:disabled { opacity: .6; cursor: not-allowed; }
+  .field.invalid input { border-color: var(--danger); box-shadow: 0 0 0 3px rgba(220,38,38,.16); }
+
+  .actions { display: flex; gap: 12px; margin-top: auto; padding-top: 24px; }
+  .btn {
+    border: 0; border-radius: 9px; padding: 11px 20px; font-size: 14px;
+    cursor: pointer; font-family: inherit; transition: .15s;
+  }
+  .btn.primary { background: var(--primary); color: #fff; }
+  .btn.primary:hover { background: #1d4ed8; }
+  .btn.ghost { background: var(--panel-2); color: var(--text); border: 1px solid var(--border); }
+  .btn.ghost:hover { border-color: #475569; }
+  .btn:disabled { opacity: .55; cursor: not-allowed; }
+
+  .test-result { margin-top: 4px; padding: 10px 12px; border-radius: 9px; font-size: 12.5px; border: 1px solid transparent; }
+  .test-result.ok { background: rgba(22,163,74,.14); color: #86efac; border-color: rgba(22,163,74,.35); }
+  .test-result.err { background: rgba(220,38,38,.14); color: #fca5a5; border-color: rgba(220,38,38,.35); }
+  .test-result.info { background: rgba(37,99,235,.14); color: #93c5fd; border-color: rgba(37,99,235,.35); }
+
+  .done-wrap { text-align: center; margin: auto; max-width: 420px; }
+  .done-icon {
+    width: 76px; height: 76px; border-radius: 50%;
+    background: rgba(22,163,74,.18); color: #4ade80;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 40px; margin: 0 auto 20px;
+  }
+  .done-wrap h2 { margin: 0 0 10px; font-size: 22px; }
+  .done-wrap p { color: var(--muted); line-height: 1.75; margin: 0 0 24px; }
+
+  @media (max-width: 760px) {
+    body { padding: 0; align-items: stretch; }
+    .wizard { grid-template-columns: 1fr; border-radius: 0; min-height: 100vh; }
+    .steps { border-right: 0; border-bottom: 1px solid var(--border); padding: 18px 16px; }
+    .brand-sub { margin-bottom: 14px; }
+    .steplist { flex-direction: row; overflow-x: auto; gap: 8px; }
+    .step { flex-direction: column; flex: none; min-width: 108px; text-align: center; align-items: center; padding: 8px; }
+    .step .meta small { display: none; }
+    .panel { padding: 24px 20px; min-height: 0; }
+    .fields { grid-template-columns: 1fr; }
+  }
+</style>
+</head>
+<body>
+  <div class="wizard">
+    <aside class="steps">
+      <div class="brand"><span class="logo">B</span><h1>BTInfo</h1></div>
+      <p class="brand-sub">首次安装向导</p>
+      <ol class="steplist" id="steplist"></ol>
+    </aside>
+
+    <main class="panel">
+      <div class="panel-head">
+        <span class="badge" id="step-badge">步骤 1 / 5</span>
+        <h2 id="panel-title">管理员账号</h2>
+        <p id="panel-sub">创建首个管理员账户</p>
+      </div>
+
+      <div class="banner" id="banner" hidden></div>
+
+      <!-- 步骤 A：管理员账号 -->
+      <section class="step-panel" data-step="admin">
+        <div class="fields">
+          <div class="field">
+            <label>用户名<span class="req">*</span></label>
+            <input id="admin-username" data-field="username" autocomplete="username" placeholder="如 admin" />
+          </div>
+          <div class="field">
+            <label>邮箱<span class="req">*</span></label>
+            <input id="admin-email" data-field="email" type="email" autocomplete="email" placeholder="admin@example.com" />
+          </div>
+          <div class="field">
+            <label>密码<span class="req">*</span></label>
+            <input id="admin-password" data-field="password" type="password" autocomplete="new-password" placeholder="至少 6 位" />
+            <div class="hint">至少 6 位字符</div>
+          </div>
+          <div class="field">
+            <label>确认密码<span class="req">*</span></label>
+            <input id="admin-confirm" data-field="confirm" type="password" autocomplete="new-password" placeholder="再次输入密码" />
+          </div>
+        </div>
+        <div class="actions">
+          <button class="btn primary" id="btn-admin">下一步：MySQL 连接</button>
+        </div>
+      </section>
+
+      <!-- 步骤 B：MySQL 连接 -->
+      <section class="step-panel" data-step="mysql" hidden>
+        <div class="fields">
+          <div class="field">
+            <label>主机<span class="req">*</span></label>
+            <input id="mysql-host" data-field="host" value="127.0.0.1" placeholder="127.0.0.1" />
+          </div>
+          <div class="field">
+            <label>端口<span class="req">*</span></label>
+            <input id="mysql-port" data-field="port" type="number" min="1" max="65535" value="3306" />
+          </div>
+          <div class="field">
+            <label>数据库名<span class="req">*</span></label>
+            <input id="mysql-database" data-field="database" placeholder="btinfo" />
+          </div>
+          <div class="field">
+            <label>用户名<span class="req">*</span></label>
+            <input id="mysql-user" data-field="user" placeholder="btuser" />
+          </div>
+          <div class="field full">
+            <label>密码<span class="req">*</span></label>
+            <input id="mysql-password" data-field="password" type="password" />
+          </div>
+        </div>
+        <div class="test-result" id="mysql-test-result" hidden></div>
+        <div class="actions">
+          <button class="btn ghost" id="btn-mysql-test">测试连接</button>
+          <button class="btn primary" id="btn-mysql-next">保存并下一步</button>
+        </div>
+        <div class="hint" style="color:var(--muted);font-size:11.5px;margin-top:6px;">
+          MySQL 连接必须真实测试通过后才允许进入下一步。
+        </div>
+      </section>
+
+      <!-- 步骤 C：libtorrent -->
+      <section class="step-panel" data-step="libtorrent" hidden>
+        <div class="fields">
+          <div class="field">
+            <label>最大连接数 connections_limit<span class="req">*</span></label>
+            <input id="lt-connections" data-field="connections_limit" type="number" min="1" value="100" />
+            <div class="hint">建议取值范围 50–200</div>
+          </div>
+          <div class="field">
+            <label>监听接口</label>
+            <input value="0.0.0.0:6881" disabled />
+            <div class="hint">固定为 0.0.0.0:6881</div>
+          </div>
+        </div>
+        <div class="actions">
+          <button class="btn primary" id="btn-libtorrent">下一步：普通用户组配额</button>
+        </div>
+      </section>
+
+      <!-- 步骤 D：普通用户组配额 -->
+      <section class="step-panel" data-step="user_quota" hidden>
+        <div class="fields">
+          <div class="field">
+            <label>存储空间上限<span class="req">*</span><span class="unit">MiB</span></label>
+            <input id="uq-storage" data-field="storage_limit" type="number" min="0" value="10240" />
+          </div>
+          <div class="field">
+            <label>磁力链条目上限<span class="req">*</span><span class="unit">条</span></label>
+            <input id="uq-magnet" data-field="magnet_limit" type="number" min="0" value="1000" />
+          </div>
+          <div class="field">
+            <label>评论查看次数上限<span class="req">*</span><span class="unit">次</span></label>
+            <input id="uq-comment" data-field="comment_view_limit" type="number" min="0" value="100" />
+          </div>
+          <div class="field">
+            <label>下载次数上限<span class="req">*</span><span class="unit">次</span></label>
+            <input id="uq-download" data-field="download_limit" type="number" min="0" value="50" />
+          </div>
+          <div class="field full">
+            <label>下载流量上限<span class="req">*</span><span class="unit">MiB</span></label>
+            <input id="uq-traffic" data-field="download_traffic_limit" type="number" min="0" value="102400" />
+          </div>
+        </div>
+        <div class="actions">
+          <button class="btn primary" id="btn-user-quota">下一步：管理员组配额</button>
+        </div>
+      </section>
+
+      <!-- 步骤 E：管理员组配额 -->
+      <section class="step-panel" data-step="admin_quota" hidden>
+        <div class="fields">
+          <div class="field">
+            <label>存储空间上限<span class="req">*</span><span class="unit">MiB</span></label>
+            <input id="aq-storage" data-field="storage_limit" type="number" min="0" value="102400" />
+          </div>
+          <div class="field">
+            <label>磁力链条目上限<span class="req">*</span><span class="unit">条</span></label>
+            <input id="aq-magnet" data-field="magnet_limit" type="number" min="0" value="100000" />
+          </div>
+          <div class="field">
+            <label>评论查看次数上限<span class="req">*</span><span class="unit">次</span></label>
+            <input id="aq-comment" data-field="comment_view_limit" type="number" min="0" value="10000" />
+          </div>
+          <div class="field">
+            <label>下载次数上限<span class="req">*</span><span class="unit">次</span></label>
+            <input id="aq-download" data-field="download_limit" type="number" min="0" value="1000" />
+          </div>
+          <div class="field full">
+            <label>下载流量上限<span class="req">*</span><span class="unit">MiB</span></label>
+            <input id="aq-traffic" data-field="download_traffic_limit" type="number" min="0" value="1048576" />
+          </div>
+        </div>
+        <div class="actions">
+          <button class="btn primary" id="btn-admin-quota">完成安装</button>
+        </div>
+      </section>
+
+      <!-- 完成 -->
+      <section class="done-wrap" id="done" hidden>
+        <div class="done-icon">✓</div>
+        <h2>安装完成</h2>
+        <p>系统已就绪，安装向导已锁定。<br />后续如需调整配置，请前往管理后台。</p>
+        <button class="btn primary" id="btn-enter">进入系统</button>
+      </section>
+    </main>
+  </div>
+
+  <script>window.__SETUP__ = __SETUP_STATE__;</script>
+  <script>
+  (function () {
+    "use strict";
+
+    var STEPS = [
+      { key: "admin",        title: "管理员账号",     desc: "创建首个管理员账户" },
+      { key: "mysql",        title: "MySQL 连接",     desc: "配置并测试数据库连接" },
+      { key: "libtorrent",   title: "libtorrent 会话", desc: "下载引擎基础参数" },
+      { key: "user_quota",   title: "普通用户组配额", desc: "默认用户组资源上限" },
+      { key: "admin_quota",  title: "管理员组配额",   desc: "管理员组资源上限" }
+    ];
+
+    var state = Object.assign({ step: "admin", locked: false, completed_steps: [] }, window.__SETUP__ || {});
+
+    function $(sel, root) { return (root || document).querySelector(sel); }
+    function $$(sel, root) { return Array.prototype.slice.call((root || document).querySelectorAll(sel)); }
+
+    var els = {
+      steplist: $("#steplist"),
+      badge: $("#step-badge"),
+      title: $("#panel-title"),
+      sub: $("#panel-sub"),
+      banner: $("#banner")
+    };
+
+    function showBanner(msg, type) {
+      els.banner.textContent = msg;
+      els.banner.className = "banner " + (type || "info");
+      els.banner.hidden = false;
+    }
+    function clearBanner() { els.banner.hidden = true; els.banner.textContent = ""; }
+    function clearFieldErrors() { $$(".field").forEach(function (f) { f.classList.remove("invalid"); }); }
+    function markFieldError(field, root) {
+      if (!field) return;
+      var input = (root || document).querySelector('[data-field="' + field + '"]');
+      if (input) {
+        var f = input.closest(".field");
+        if (f) f.classList.add("invalid");
+        input.focus();
+      }
+    }
+    function fieldErr(msg, field, root) { showBanner(msg, "err"); markFieldError(field, root); }
+
+    function renderStepper() {
+      els.steplist.innerHTML = "";
+      var doneSet = {};
+      (state.completed_steps || []).forEach(function (k) { doneSet[k] = true; });
+      var allDone = state.locked || state.step === "done";
+      STEPS.forEach(function (s, i) {
+        var done = allDone || !!doneSet[s.key];
+        var active = !allDone && state.step === s.key;
+        var li = document.createElement("li");
+        li.className = "step" + (done ? " done" : "") + (active ? " active" : "") + (!done && !active ? " pending" : "");
+        var dot = document.createElement("span");
+        dot.className = "dot";
+        dot.textContent = done ? "✓" : String(i + 1);
+        var meta = document.createElement("span");
+        meta.className = "meta";
+        var b = document.createElement("b"); b.textContent = s.title;
+        var small = document.createElement("small"); small.textContent = s.desc;
+        meta.appendChild(b); meta.appendChild(small);
+        li.appendChild(dot); li.appendChild(meta);
+        els.steplist.appendChild(li);
+      });
+    }
+
+    function showPanel(key) {
+      var idx = STEPS.findIndex(function (s) { return s.key === key; });
+      if (idx < 0) { idx = 0; key = STEPS[0].key; }
+      $$(".step-panel").forEach(function (p) { p.hidden = (p.dataset.step !== key); });
+      els.badge.textContent = "步骤 " + (idx + 1) + " / " + STEPS.length;
+      els.title.textContent = STEPS[idx].title;
+      els.sub.textContent = STEPS[idx].desc;
+      clearBanner();
+      clearFieldErrors();
+      var t = $("#mysql-test-result");
+      if (t) { t.hidden = true; t.textContent = ""; t.className = "test-result"; }
+    }
+
+    function render() {
+      renderStepper();
+      var allDone = state.locked || state.step === "done";
+      var donePanel = $("#done");
+      if (allDone) {
+        $$(".step-panel").forEach(function (p) { p.hidden = true; });
+        donePanel.hidden = false;
+        els.badge.textContent = "已完成";
+        els.title.textContent = "安装完成";
+        els.sub.textContent = "系统已就绪";
+        clearBanner();
+        return;
+      }
+      donePanel.hidden = true;
+      showPanel(state.step);
+    }
+
+    function postJSON(url, body) {
+      return fetch(url, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body)
+      }).then(function (res) {
+        return res.text().then(function (txt) {
+          var data = null;
+          try { data = txt ? JSON.parse(txt) : null; } catch (e) { data = null; }
+          if (!res.ok) {
+            var err = new Error((data && data.message) || ("HTTP " + res.status));
+            err.status = res.status;
+            err.field = data && data.field;
+            throw err;
+          }
+          return data || {};
+        });
+      });
+    }
+
+    function refreshState() {
+      return fetch("/setup/state", { headers: { Accept: "application/json" } })
+        .then(function (res) { return res.ok ? res.json() : null; })
+        .then(function (data) { if (data) { state = Object.assign(state, data); } })
+        .catch(function () { /* 忽略：沿用已注入状态 */ });
+    }
+
+    function submitStep(key, url, body) {
+      var scope = $('.step-panel[data-step="' + key + '"]');
+      clearBanner(); clearFieldErrors();
+      return postJSON(url, body).then(function (data) {
+        if (data.step) state.step = data.step;
+        return refreshState().then(function () {
+          render();
+          if (data.message && !(state.locked || state.step === "done")) {
+            showBanner(data.message, "ok");
+          }
+        });
+      }).catch(function (err) {
+        if (err.status === 403) { state.locked = true; render(); return; }
+        showBanner(err.message || "提交失败，请重试。", "err");
+        markFieldError(err.field, scope);
+      });
+    }
+
+    function val(id) { var e = $("#" + id); return e ? e.value : ""; }
+    function trimVal(id) { return (val(id) || "").trim(); }
+    function numVal(id) { var raw = val(id); return raw === "" ? null : Number(raw); }
+    function isEmail(s) { return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(s); }
+
+    // ---- 步骤 A ----
+    function submitAdmin() {
+      clearBanner(); clearFieldErrors();
+      var username = trimVal("admin-username");
+      var email = trimVal("admin-email");
+      var password = val("admin-password");
+      var confirm = val("admin-confirm");
+      var scope = $('.step-panel[data-step="admin"]');
+      if (!username) return fieldErr("请输入用户名。", "username", scope);
+      if (!email || !isEmail(email)) return fieldErr("请输入正确的邮箱地址。", "email", scope);
+      if (!password || password.length < 6) return fieldErr("密码长度至少 6 位。", "password", scope);
+      if (password !== confirm) return fieldErr("两次输入的密码不一致。", "confirm", scope);
+      submitStep("admin", "/setup/admin", { username: username, email: email, password: password });
+    }
+
+    // ---- 步骤 B ----
+    function gatherMysql() {
+      return {
+        host: trimVal("mysql-host"),
+        port: numVal("mysql-port"),
+        database: trimVal("mysql-database"),
+        user: trimVal("mysql-user"),
+        password: val("mysql-password")
+      };
+    }
+    function validateMysql(m) {
+      if (!m.host) return "host";
+      if (m.port === null || isNaN(m.port) || m.port < 1 || m.port > 65535) return "port";
+      if (!m.database) return "database";
+      if (!m.user) return "user";
+      if (!m.password) return "password";
+      return null;
+    }
+    function testMysql() {
+      clearBanner();
+      var box = $("#mysql-test-result");
+      var scope = $('.step-panel[data-step="mysql"]');
+      var m = gatherMysql();
+      var names = { host: "主机", port: "端口", database: "数据库名", user: "用户名", password: "密码" };
+      var bad = validateMysql(m);
+      box.hidden = false;
+      if (bad) {
+        box.className = "test-result err";
+        box.textContent = "请先填写正确的" + names[bad] + "。";
+        markFieldError(bad, scope);
+        return;
+      }
+      box.className = "test-result info";
+      box.textContent = "正在测试连接…";
+      var btn = $("#btn-mysql-test");
+      btn.disabled = true;
+      postJSON("/setup/mysql/test", m).then(function (data) {
+        box.className = "test-result ok";
+        box.textContent = "连接成功" + (data.version ? (" · MySQL " + data.version) : "") + (data.message ? (" · " + data.message) : "");
+      }).catch(function (err) {
+        box.className = "test-result err";
+        box.textContent = err.message || "连接失败。";
+        if (err.field) markFieldError(err.field, scope);
+      }).then(function () { btn.disabled = false; });
+    }
+    function submitMysql() {
+      clearBanner(); clearFieldErrors();
+      var scope = $('.step-panel[data-step="mysql"]');
+      var m = gatherMysql();
+      var names = { host: "主机", port: "端口", database: "数据库名", user: "用户名", password: "密码" };
+      var bad = validateMysql(m);
+      if (bad) return fieldErr("请填写正确的" + names[bad] + "。", bad, scope);
+      submitStep("mysql", "/setup/mysql", m);
+    }
+
+    // ---- 步骤 C ----
+    function submitLibtorrent() {
+      clearBanner(); clearFieldErrors();
+      var scope = $('.step-panel[data-step="libtorrent"]');
+      var n = numVal("lt-connections");
+      if (n === null || !Number.isFinite(n) || !Number.isInteger(n) || n <= 0) {
+        return fieldErr("请填写大于 0 的整数作为连接数上限。", "connections_limit", scope);
+      }
+      submitStep("libtorrent", "/setup/libtorrent", { connections_limit: n });
+    }
+
+    // ---- 步骤 D / E ----
+    var QUOTA_FIELDS = [
+      ["storage_limit", "存储空间上限", "mib"],
+      ["magnet_limit", "磁力链条目上限", "count"],
+      ["comment_view_limit", "评论查看次数上限", "count"],
+      ["download_limit", "下载次数上限", "count"],
+      ["download_traffic_limit", "下载流量上限", "mib"]
+    ];
+    var MIB = 1048576; // 1 MiB = 1048576 字节：存储/流量按 MiB 输入，提交时换算为字节
+    function submitQuota(stepKey, url) {
+      clearBanner(); clearFieldErrors();
+      var scope = $('.step-panel[data-step="' + stepKey + '"]');
+      var body = {};
+      for (var i = 0; i < QUOTA_FIELDS.length; i++) {
+        var key = QUOTA_FIELDS[i][0], label = QUOTA_FIELDS[i][1], unit = QUOTA_FIELDS[i][2];
+        var input = scope.querySelector('[data-field="' + key + '"]');
+        var raw = input ? input.value : "";
+        if (raw === "") return fieldErr("请填写「" + label + "」。", key, scope);
+        var n = Number(raw);
+        if (!Number.isFinite(n) || n < 0) return fieldErr("「" + label + "」必须为不小于 0 的数字。", key, scope);
+        if (unit === "mib") {
+          body[key] = Math.round(n * MIB); // MiB -> 字节
+        } else {
+          if (!Number.isInteger(n)) return fieldErr("「" + label + "」必须是整数。", key, scope);
+          body[key] = n;
+        }
+      }
+      submitStep(stepKey, url, body);
+    }
+
+    // ---- 事件绑定 ----
+    $("#btn-admin").addEventListener("click", submitAdmin);
+    $("#btn-mysql-test").addEventListener("click", testMysql);
+    $("#btn-mysql-next").addEventListener("click", submitMysql);
+    $("#btn-libtorrent").addEventListener("click", submitLibtorrent);
+    $("#btn-user-quota").addEventListener("click", function () { submitQuota("user_quota", "/setup/user_quota"); });
+    $("#btn-admin-quota").addEventListener("click", function () { submitQuota("admin_quota", "/setup/admin_quota"); });
+    $("#btn-enter").addEventListener("click", function () { window.location.href = "/"; });
+
+    // 在当前步骤内按 Enter 触发主按钮
+    $$(".step-panel").forEach(function (p) {
+      p.addEventListener("keydown", function (e) {
+        if (e.key === "Enter" && e.target && e.target.tagName === "INPUT") {
+          e.preventDefault();
+          var btn = p.querySelector(".btn.primary");
+          if (btn) btn.click();
+        }
+      });
+    });
+
+    // ---- 初始化：以服务端状态为准 ----
+    refreshState().then(render);
+  })();
+  </script>
+</body>
+</html>
