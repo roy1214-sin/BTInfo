@@ -2,16 +2,20 @@ import { defineConfig } from 'vite'
 import vue from '@vitejs/plugin-vue'
 import { VitePWA } from 'vite-plugin-pwa'
 
-// 构建产物输出到项目根的 static/，资源 base 走 /static/（落在中间件放行的前缀内）。
-// Service Worker 由 vite-plugin-pwa 的 Workbox generateSW 生成，预缓存静态资源与
-// app shell（不含 index.html），导航请求在线走网络、离线回退 offline.html；
-// 通过 /sw.js（scope:'/'）手动注册，从而可拦截根作用域的导航请求。
+// 构建产物输出到项目根的 static/，资源 base 走 /static/。
+// Service Worker 采用 injectManifest 策略，使用 src/sw.js 这份手写实现：
+//   - 导航请求（navigate）在线走网络，只有网络失败时才回退 offline.html；
+//   - 静态资源缓存优先；/api、/setup、/auth 等一律 network-only，绝不缓存。
+// 之前误用 generateSW + navigateFallback=offline.html 会导致「在线也返回离线页」的 bug，
+// 因为 Workbox 的 navigateFallback 会拦截所有导航请求（非 denylist）并直接返回该页。
 export default defineConfig({
   base: '/static/',
   plugins: [
     vue(),
     VitePWA({
-      strategies: 'generateSW',
+      strategies: 'injectManifest',
+      srcDir: 'src',
+      filename: 'sw.js',
       injectRegister: false,
       registerType: 'autoUpdate',
       manifest: {
@@ -28,19 +32,9 @@ export default defineConfig({
           { src: '/static/icons/icon-512.png', sizes: '512x512', type: 'image/png', purpose: 'any maskable' }
         ]
       },
-      workbox: {
+      injectManifest: {
         globPatterns: ['**/*.{js,css,ico,png,svg,webp,woff2}', 'offline.html', 'manifest.webmanifest'],
-        globIgnores: ['**/index.html', '**/sw.js'],
-        inlineWorkboxRuntime: true,
-        modifyURLPrefix: { '': '/static/' },
-        navigateFallback: '/static/offline.html',
-        navigateFallbackDenylist: [
-          /^\/api\//, /^\/setup/, /^\/admin\//, /^\/auth\//,
-          /^\/seeds/, /^\/magnet/, /^\/records/, /^\/invitations/
-        ],
-        cleanupOutdatedCaches: true,
-        clientsClaim: true,
-        skipWaiting: true
+        globIgnores: ['**/index.html', '**/sw.js']
       },
       devOptions: { enabled: false }
     })

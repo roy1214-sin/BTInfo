@@ -3,10 +3,12 @@
  *  - 只缓存静态资源与 app shell；
  *  - 任何 API 请求（/api、/auth、/admin、/seeds、/magnet、/records、/invitations、/setup）
  *    一律 network-only，绝不缓存；
- *  - 导航请求（mode==='navigate'）在线走网络，离线回退到 offline.html（“离线不可用”）。
+ *  - 导航请求（mode==='navigate'）**在线走网络**，只有网络失败时才回退 offline.html（“离线不可用”）。
  */
-const WB_MANIFEST = self.__WB_MANIFEST || []
-const CACHE = 'btinfo-shell-v1'
+// 由 vite-plugin-pwa injectManifest 注入的预缓存清单（构建产物）。
+// 必须真正使用该变量，否则打包时会被 tree-shaking 移除，导致 manifest 注入点丢失、构建失败。
+const PRECACHE = self.__WB_MANIFEST || []
+const CACHE = 'btinfo-shell-v2'
 const SHELL = ['/', '/index.html', '/offline.html', '/manifest.webmanifest']
 
 const API_PREFIXES = [
@@ -17,8 +19,14 @@ self.addEventListener('install', (event) => {
   event.waitUntil(
     (async () => {
       const cache = await caches.open(CACHE)
+      const urls = new Set(SHELL)
+      for (const entry of PRECACHE) {
+        const u = typeof entry === 'string' ? entry : (entry && entry.url)
+        if (!u) continue
+        urls.add(u.startsWith('/') ? u : '/' + u)
+      }
       // 逐个加入，单个失败不影响其它（离线首次安装时尽力而为）
-      for (const url of SHELL) {
+      for (const url of urls) {
         try { await cache.add(new Request(url, { cache: 'reload' })) } catch (e) { /* ignore */ }
       }
       await self.skipWaiting()
@@ -62,6 +70,7 @@ self.addEventListener('fetch', (event) => {
   if (isApi(url.pathname)) return // API network-only：不 respondWith，交给浏览器直连
 
   if (req.mode === 'navigate') {
+    // 导航：网络优先。在线一定拿到服务端真实页面；只有 fetch 抛错（真正断网）才回退离线页。
     event.respondWith(
       (async () => {
         try {
