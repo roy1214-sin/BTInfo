@@ -1,0 +1,71 @@
+<template>
+  <div>
+    <h2 class="page-title">我的记录</h2>
+    <p class="page-sub">查看并管理你的操作记录（删除记录始终允许，不消耗配额）</p>
+
+    <div v-if="msg" class="notice" :class="msgType">{{ msg }}</div>
+
+    <div class="card">
+      <div class="row" style="justify-content:space-between;align-items:center;">
+        <h3 style="margin:0;">记录列表（{{ records.length }}）</h3>
+        <button class="ghost small" @click="load">刷新</button>
+      </div>
+      <table v-if="records.length">
+        <thead>
+          <tr><th>ID</th><th>类型</th><th>标题</th><th>大小</th><th>创建时间</th><th>操作</th></tr>
+        </thead>
+        <tbody>
+          <tr v-for="r in records" :key="r.id">
+            <td>{{ r.id }}</td>
+            <td><span class="tag">{{ typeLabel(r.record_type) }}</span></td>
+            <td style="max-width:460px;word-break:break-all;">{{ r.title }}</td>
+            <td>{{ fmtSize(r.size_bytes) }}</td>
+            <td class="muted">{{ fmtTime(r.created_at) }}</td>
+            <td><button class="small danger" @click="remove(r.id)">删除</button></td>
+          </tr>
+        </tbody>
+      </table>
+      <p v-else class="muted">暂无记录</p>
+    </div>
+  </div>
+</template>
+
+<script setup>
+import { onMounted, ref } from 'vue'
+import { api } from '../api'
+
+const records = ref([])
+const msg = ref('')
+const msgType = ref('ok')
+function notify(t, type = 'ok') { msg.value = t; msgType.value = type }
+
+const TYPE_LABELS = { torrent: '种子', magnet: '磁力链', comment_view: '评论查看', download: '下载' }
+function typeLabel(t) { return TYPE_LABELS[t] || t }
+function fmtTime(s) { return s ? s.replace('T', ' ').slice(0, 19) : '-' }
+function fmtSize(n) {
+  n = Number(n) || 0
+  if (n < 1024) return n + ' B'
+  const units = ['KB', 'MB', 'GB', 'TB']
+  let v = n, i = -1
+  do { v /= 1024; i++ } while (v >= 1024 && i < units.length - 1)
+  return v.toFixed(v < 10 ? 2 : 1) + ' ' + units[i]
+}
+
+async function load() {
+  try {
+    const d = await api.get('/records')
+    records.value = d.records || []
+  } catch (e) { notify(e.message, 'err') }
+}
+
+async function remove(id) {
+  if (!confirm('确定删除该记录？')) return
+  try {
+    await api.del('/records/' + id)
+    notify('已删除')
+    await load()
+  } catch (e) { notify(e.message, 'err') }
+}
+
+onMounted(load)
+</script>

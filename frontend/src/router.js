@@ -4,8 +4,19 @@ import { auth } from './store'
 
 const routes = [
   { path: '/login', component: () => import('./views/Login.vue'), meta: { public: true } },
-  { path: '/', redirect: '/dashboard' },
-  { path: '/dashboard', component: () => import('./views/Dashboard.vue'), meta: { auth: true } },
+  {
+    path: '/',
+    component: () => import('./views/UserLayout.vue'),
+    meta: { auth: true },
+    children: [
+      { path: '', redirect: '/dashboard' },
+      { path: 'dashboard', component: () => import('./views/Dashboard.vue'), meta: { auth: true } },
+      { path: 'magnet', component: () => import('./views/MagnetView.vue'), meta: { auth: true } },
+      { path: 'torrents', component: () => import('./views/SeedsView.vue'), meta: { auth: true } },
+      { path: 'myrecords', component: () => import('./views/RecordsView.vue'), meta: { auth: true } },
+      { path: 'comments', component: () => import('./views/CommentsView.vue'), meta: { auth: true } }
+    ]
+  },
   {
     path: '/admin',
     component: () => import('./views/AdminLayout.vue'),

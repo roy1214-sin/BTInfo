@@ -1,0 +1,294 @@
+<template>
+  <div>
+    <h2 class="page-title">种子库</h2>
+    <p class="page-sub">管理你的 .torrent 种子：文件夹归类、上传、下载、重命名与健康度查看</p>
+
+    <div v-if="msg" class="notice" :class="msgType">{{ msg }}</div>
+
+    <div class="card">
+      <h3>文件夹</h3>
+      <div class="row">
+        <div class="field">
+          <label>当前文件夹</label>
+          <select v-model="filterFolder" @change="loadTorrents">
+            <option value="">全部</option>
+            <option v-for="f in folders" :key="f.id" :value="f.id">{{ f.name }}</option>
+          </select>
+        </div>
+        <div class="field" style="flex:1;min-width:200px;">
+          <label>新建文件夹</label>
+          <input v-model="newFolder" placeholder="文件夹名称" @keyup.enter="createFolder" />
+        </div>
+        <button @click="createFolder">新建</button>
+      </div>
+      <table v-if="folders.length">
+        <thead><tr><th>名称</th><th>类型</th><th>操作</th></tr></thead>
+        <tbody>
+          <tr v-for="f in folders" :key="f.id">
+            <td>{{ f.name }}</td>
+            <td><span class="tag" :class="f.is_builtin ? '' : 'ok'">{{ f.is_builtin ? '内置' : '自定义' }}</span></td>
+            <td>
+              <button class="small ghost" :disabled="f.is_builtin" @click="renameFolder(f)">重命名</button>
+              <button class="small danger" :disabled="f.is_builtin" @click="deleteFolder(f)">删除</button>
+            </td>
+          </tr>
+        </tbody>
+      </table>
+      <p v-else class="muted">加载中…</p>
+    </div>
+
+    <div class="card">
+      <h3>上传 .torrent</h3>
+      <div class="row">
+        <div class="field" style="flex:1;min-width:240px;">
+          <label>选择文件</label>
+          <input type="file" accept=".torrent" @change="onFileChange" />
+        </div>
+        <div class="field">
+          <label>目标文件夹（可选）</label>
+          <select v-model="uploadFolder">
+            <option value="">默认（上传种子）</option>
+            <option v-for="f in folders" :key="f.id" :value="f.id">{{ f.name }}</option>
+          </select>
+        </div>
+        <button :disabled="!uploadFile || uploading" @click="upload">上传</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="row" style="justify-content:space-between;align-items:center;">
+        <h3 style="margin:0;">种子列表（{{ torrents.length }}）</h3>
+        <button class="ghost small" @click="loadTorrents">刷新</button>
+      </div>
+      <table v-if="torrents.length">
+        <thead>
+          <tr><th>名称</th><th>Info Hash</th><th>大小</th><th>更新时间</th><th>操作</th></tr>
+        </thead>
+        <tbody>
+          <tr v-for="t in torrents" :key="t.id">
+            <td style="max-width:260px;word-break:break-all;">{{ t.display_name }}</td>
+            <td><code style="font-size:12px;">{{ t.info_hash || '-' }}</code></td>
+            <td>{{ fmtSize(t.size_bytes) }}</td>
+            <td class="muted">{{ fmtTime(t.updated_at) }}</td>
+            <td>
+              <button class="small ghost" @click="openDetail(t)">详情</button>
+              <button class="small" @click="download(t)">下载</button>
+              <button class="small ghost" @click="renameTorrent(t)">重命名</button>
+              <button class="small danger" @click="deleteTorrent(t)">删除</button>
+            </td>
+          </tr>
+        </tbody>
+      </table>
+      <p v-else class="muted">暂无种子</p>
+    </div>
+
+    <div v-if="detailOpen && detail" class="modal-mask" @click.self="detailOpen = false">
+      <div class="modal" style="width:min(760px,94vw);">
+        <h3>{{ detail.torrent.display_name }}</h3>
+        <p class="muted" style="font-size:12px;word-break:break-all;">Info Hash：{{ detail.torrent.info_hash }}</p>
+        <p class="muted" style="font-size:12px;">大小：{{ fmtSize(detail.torrent.size_bytes) }} · 更新时间：{{ fmtTime(detail.torrent.updated_at) }}</p>
+
+        <h3 style="margin-top:16px;">文件（{{ detail.files.length }}）</h3>
+        <table v-if="detail.files.length">
+          <thead><tr><th>路径</th><th>大小</th><th>健康（完整 peer 数）</th></tr></thead>
+          <tbody>
+            <tr v-for="(f, i) in detail.files" :key="i">
+              <td style="word-break:break-all;">{{ f.path }}</td>
+              <td>{{ fmtSize(f.size) }}</td>
+              <td>{{ healthFor(f.path) }}</td>
+            </tr>
+          </tbody>
+        </table>
+        <p v-else class="muted">无文件信息</p>
+
+        <h3 style="margin-top:16px;">Tracker（{{ detail.trackers.length }}）</h3>
+        <ul v-if="detail.trackers.length" class="muted" style="font-size:12px;padding-left:18px;word-break:break-all;">
+          <li v-for="(tr, i) in detail.trackers" :key="i">{{ tr }}</li>
+        </ul>
+        <p v-else class="muted">无 tracker</p>
+
+        <h3 style="margin-top:16px;">健康度 / Peers</h3>
+        <p class="muted" style="font-size:12px;">
+          活跃 swarm：{{ detail.health.active ? '是' : '否' }} · 连接 peer 数：{{ detail.peers.count }}
+          <span v-if="detail.health.note"> · {{ detail.health.note }}</span>
+        </p>
+        <table v-if="detail.peers.peers.length">
+          <thead><tr><th>IP</th><th>客户端</th><th>进度</th></tr></thead>
+          <tbody>
+            <tr v-for="(p, i) in detail.peers.peers" :key="i">
+              <td>{{ p.ip }}</td>
+              <td>{{ p.client }}</td>
+              <td>{{ p.progress }}%</td>
+            </tr>
+          </tbody>
+        </table>
+        <p v-else class="muted" style="font-size:12px;">当前无连接 peer</p>
+
+        <div class="row" style="justify-content:flex-end;margin-top:18px;">
+          <button class="ghost" @click="detailOpen = false">关闭</button>
+        </div>
+      </div>
+    </div>
+  </div>
+</template>
+
+<script setup>
+import { onMounted, ref } from 'vue'
+import { api, getToken } from '../api'
+
+const folders = ref([])
+const torrents = ref([])
+const filterFolder = ref('')
+const newFolder = ref('')
+const uploadFile = ref(null)
+const uploadFolder = ref('')
+const uploading = ref(false)
+
+const detail = ref(null)
+const detailOpen = ref(false)
+
+const msg = ref('')
+const msgType = ref('ok')
+function notify(t, type = 'ok') { msg.value = t; msgType.value = type }
+
+function fmtTime(s) { return s ? s.replace('T', ' ').slice(0, 19) : '-' }
+function fmtSize(n) {
+  n = Number(n) || 0
+  if (n < 1024) return n + ' B'
+  const units = ['KB', 'MB', 'GB', 'TB']
+  let v = n, i = -1
+  do { v /= 1024; i++ } while (v >= 1024 && i < units.length - 1)
+  return v.toFixed(v < 10 ? 2 : 1) + ' ' + units[i]
+}
+function healthFor(path) {
+  if (!detail.value || !detail.value.health || !detail.value.health.files) return '-'
+  const hit = detail.value.health.files.find((h) => h.path === path)
+  return hit ? hit.complete_peers : 0
+}
+
+async function loadFolders() {
+  try {
+    const d = await api.get('/seeds/folders')
+    folders.value = d.folders || []
+  } catch (e) { notify(e.message, 'err') }
+}
+
+async function loadTorrents() {
+  try {
+    const q = filterFolder.value !== '' ? ('?folder_id=' + filterFolder.value) : ''
+    const d = await api.get('/seeds' + q)
+    torrents.value = d.torrents || []
+  } catch (e) { notify(e.message, 'err') }
+}
+
+async function createFolder() {
+  const name = newFolder.value.trim()
+  if (!name) { notify('文件夹名称不能为空', 'err'); return }
+  try {
+    await api.post('/seeds/folders', { name })
+    notify('文件夹已创建')
+    newFolder.value = ''
+    await loadFolders()
+  } catch (e) { notify(e.message, 'err') }
+}
+
+async function renameFolder(f) {
+  const v = prompt('新的文件夹名称：', f.name)
+  if (v === null) return
+  const name = v.trim()
+  if (!name) { notify('文件夹名称不能为空', 'err'); return }
+  try {
+    await api.patch('/seeds/folders/' + f.id, { name })
+    notify('文件夹已重命名')
+    await loadFolders()
+  } catch (e) { notify(e.message, 'err') }
+}
+
+async function deleteFolder(f) {
+  if (!confirm('确定删除文件夹「' + f.name + '」？其下种子将移至未分类。')) return
+  try {
+    await api.del('/seeds/folders/' + f.id)
+    notify('文件夹已删除')
+    if (String(filterFolder.value) === String(f.id)) filterFolder.value = ''
+    await loadFolders()
+    await loadTorrents()
+  } catch (e) { notify(e.message, 'err') }
+}
+
+function onFileChange(ev) {
+  uploadFile.value = ev.target.files && ev.target.files[0] ? ev.target.files[0] : null
+}
+
+async function upload() {
+  if (!uploadFile.value) { notify('请先选择 .torrent 文件', 'err'); return }
+  uploading.value = true
+  try {
+    const fd = new FormData()
+    fd.append('file', uploadFile.value)
+    if (uploadFolder.value !== '') fd.append('folder_id', uploadFolder.value)
+    const d = await api.upload('/seeds/upload', fd)
+    notify('上传成功：' + (d.torrent ? d.torrent.display_name : ''))
+    uploadFile.value = null
+    await loadTorrents()
+  } catch (e) { notify(e.message, 'err') } finally { uploading.value = false }
+}
+
+async function openDetail(t) {
+  try {
+    const [info, health, peers] = await Promise.all([
+      api.get('/seeds/' + t.id),
+      api.get('/seeds/' + t.id + '/health').catch(() => ({ active: false, files: [], note: '健康度获取失败' })),
+      api.get('/seeds/' + t.id + '/peers').catch(() => ({ active: false, peers: [], count: 0 }))
+    ])
+    detail.value = {
+      torrent: info.torrent,
+      files: info.files || [],
+      trackers: info.trackers || [],
+      health: health || { active: false, files: [], note: '' },
+      peers: peers || { active: false, peers: [], count: 0 }
+    }
+    detailOpen.value = true
+  } catch (e) { notify(e.message, 'err') }
+}
+
+async function renameTorrent(t) {
+  const v = prompt('新的显示名：', t.display_name)
+  if (v === null) return
+  const display_name = v.trim()
+  if (!display_name) { notify('显示名不能为空', 'err'); return }
+  try {
+    await api.patch('/seeds/' + t.id, { display_name })
+    notify('种子已重命名')
+    await loadTorrents()
+  } catch (e) { notify(e.message, 'err') }
+}
+
+async function deleteTorrent(t) {
+  if (!confirm('确定删除种子「' + t.display_name + '」？')) return
+  try {
+    await api.del('/seeds/' + t.id)
+    notify('种子已删除')
+    await loadTorrents()
+  } catch (e) { notify(e.message, 'err') }
+}
+
+async function download(t) {
+  try {
+    const res = await fetch(t.download_url, { headers: { Authorization: 'Bearer ' + getToken() } })
+    if (!res.ok) throw new Error('下载失败：HTTP ' + res.status)
+    const blob = await res.blob()
+    const a = document.createElement('a')
+    a.href = URL.createObjectURL(blob)
+    a.download = t.display_name || ('seed-' + t.id + '.torrent')
+    document.body.appendChild(a)
+    a.click()
+    a.remove()
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000)
+  } catch (e) { notify(e.message, 'err') }
+}
+
+onMounted(async () => {
+  await loadFolders()
+  await loadTorrents()
+})
+</script>

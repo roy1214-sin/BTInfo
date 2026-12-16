@@ -1,37 +1,32 @@
 <template>
-  <div class="layout">
-    <aside class="sidebar">
-      <div class="brand">BTInfo</div>
-      <router-link to="/dashboard">工作台</router-link>
-      <router-link v-if="auth.isAdmin" to="/admin/registration">管理后台</router-link>
-      <div class="spacer"></div>
-      <a href="#" @click.prevent="logout">退出登录</a>
-    </aside>
-    <main class="main">
-      <h2 class="page-title">工作台</h2>
-      <p class="page-sub">欢迎，{{ auth.user ? auth.user.username : '' }}</p>
+  <div>
+    <h2 class="page-title">工作台</h2>
+    <p class="page-sub">欢迎，{{ auth.user ? auth.user.username : '' }}</p>
 
-      <div class="card">
-        <h3>我的配额</h3>
-        <table v-if="auth.quota">
-          <thead><tr><th>类别</th><th>上限</th><th>已用</th></tr></thead>
-          <tbody>
-            <tr v-for="row in quotaRows" :key="row.key"><td>{{ row.label }}</td><td>{{ row.limit }}</td><td>{{ row.used }}</td></tr>
-          </tbody>
-        </table>
-        <p v-else class="muted">加载中…</p>
-      </div>
+    <div class="card">
+      <h3>我的配额</h3>
+      <table v-if="auth.quota">
+        <thead><tr><th>类别</th><th>上限</th><th>已用</th></tr></thead>
+        <tbody>
+          <tr v-for="row in quotaRows" :key="row.key"><td>{{ row.label }}</td><td>{{ row.limit }}</td><td>{{ row.used }}</td></tr>
+        </tbody>
+      </table>
+      <p v-else class="muted">加载中…</p>
+    </div>
 
-      <div class="card">
-        <h3>快捷入口</h3>
-        <div class="row">
-          <router-link v-if="auth.isAdmin" to="/admin/notices"><button class="ghost">公告管理</button></router-link>
-          <router-link v-if="auth.isAdmin" to="/admin/members"><button class="ghost">用户管理</button></router-link>
-          <router-link v-if="auth.isAdmin" to="/admin/audit"><button class="ghost">审计日志</button></router-link>
-          <router-link to="/admin/self"><button class="ghost">我的账号</button></router-link>
-        </div>
+    <div class="card">
+      <h3>快捷入口</h3>
+      <div class="row">
+        <router-link to="/magnet"><button class="ghost">磁力链转种子</button></router-link>
+        <router-link to="/torrents"><button class="ghost">种子库</button></router-link>
+        <router-link to="/myrecords"><button class="ghost">我的记录</button></router-link>
+        <router-link to="/comments"><button class="ghost">评论查看</button></router-link>
+        <router-link to="/admin/self"><button class="ghost">我的账号</button></router-link>
+        <router-link v-if="auth.isAdmin" to="/admin/notices"><button class="ghost">公告管理</button></router-link>
+        <router-link v-if="auth.isAdmin" to="/admin/members"><button class="ghost">用户管理</button></router-link>
+        <router-link v-if="auth.isAdmin" to="/admin/audit"><button class="ghost">审计日志</button></router-link>
       </div>
-    </main>
+    </div>
 
     <div v-if="popup && popupOpen" class="modal-mask">
       <div class="modal">
@@ -47,11 +42,9 @@
 
 <script setup>
 import { computed, onMounted, ref } from 'vue'
-import { useRouter } from 'vue-router'
 import { auth } from '../store'
 import { api } from '../api'
 
-const router = useRouter()
 const popup = ref(null)
 const popupOpen = ref(false)
 
@@ -87,11 +80,6 @@ const quotaRows = computed(() => {
     }
   })
 })
-
-async function logout() {
-  await auth.logout()
-  router.push('/login')
-}
 
 onMounted(async () => {
   try {
