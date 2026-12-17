@@ -57,15 +57,29 @@
 
     <div class="card">
       <div class="row" style="justify-content:space-between;align-items:center;">
-        <h3 style="margin:0;">种子列表（{{ torrents.length }}）</h3>
+        <h3 style="margin:0;">种子列表（{{ filteredTorrents.length }}）</h3>
         <button class="ghost small" @click="loadTorrents">刷新</button>
       </div>
-      <table v-if="torrents.length">
+      <div class="row" style="margin-bottom:10px;align-items:flex-end;">
+        <div class="field" style="flex:1;min-width:220px;">
+          <label>搜索（名称 / infohash）</label>
+          <input v-model="keyword" placeholder="输入关键词过滤" />
+        </div>
+        <div class="field">
+          <label>排序</label>
+          <select v-model="sortBy">
+            <option value="updated">最近更新</option>
+            <option value="name">名称</option>
+            <option value="size">大小</option>
+          </select>
+        </div>
+      </div>
+      <table v-if="pagedTorrents.length">
         <thead>
           <tr><th>名称</th><th>Info Hash</th><th>大小</th><th>更新时间</th><th>操作</th></tr>
         </thead>
         <tbody>
-          <tr v-for="t in torrents" :key="t.id">
+          <tr v-for="t in pagedTorrents" :key="t.id">
             <td style="max-width:260px;word-break:break-all;">{{ t.display_name }}</td>
             <td><code style="font-size:12px;">{{ t.info_hash || '-' }}</code></td>
             <td>{{ fmtSize(t.size_bytes) }}</td>
@@ -80,13 +94,22 @@
           </tr>
         </tbody>
       </table>
+      <p v-else-if="torrents.length" class="muted">无匹配种子</p>
       <p v-else class="muted">暂无种子</p>
+      <div v-if="totalPages > 1" class="row" style="justify-content:flex-end;align-items:center;margin-top:10px;">
+        <button class="small ghost" :disabled="page <= 1" @click="page--">上一页</button>
+        <span class="muted">第 {{ page }} / {{ totalPages }} 页</span>
+        <button class="small ghost" :disabled="page >= totalPages" @click="page++">下一页</button>
+      </div>
     </div>
 
     <div v-if="detailOpen && detail" class="modal-mask" @click.self="detailOpen = false">
       <div class="modal" style="width:min(760px,94vw);">
         <h3>{{ detail.torrent.display_name }}</h3>
-        <p class="muted" style="font-size:12px;word-break:break-all;">Info Hash：{{ detail.torrent.info_hash }}</p>
+        <div class="row" style="align-items:center;margin-bottom:6px;">
+          <span class="muted" style="font-size:12px;word-break:break-all;">Info Hash：{{ detail.torrent.info_hash }}</span>
+          <button class="small ghost" @click="copyHash(detail.torrent.info_hash)">复制 infohash</button>
+        </div>
         <p class="muted" style="font-size:12px;">大小：{{ fmtSize(detail.torrent.size_bytes) }} · 更新时间：{{ fmtTime(detail.torrent.updated_at) }}</p>
 
         <h3 style="margin-top:16px;">文件（{{ detail.files.length }}）</h3>
@@ -145,12 +168,16 @@
           <textarea v-model="edit.trackersText" rows="4" style="width:100%;box-sizing:border-box;"></textarea>
         </div>
 
-        <h3 style="margin-top:12px;">文件（{{ edit.files.length }} 个，可改名）</h3>
+        <h3 style="margin-top:12px;">文件（{{ edit.files.length }} 个，可改名、可上移/下移调整顺序）</h3>
         <table v-if="edit.files.length">
-          <thead><tr><th>#</th><th>路径</th><th>大小</th></tr></thead>
+          <thead><tr><th>#</th><th>排序</th><th>路径</th><th>大小</th></tr></thead>
           <tbody>
-            <tr v-for="(f, i) in edit.files" :key="i">
+            <tr v-for="(f, i) in edit.files" :key="f.index">
               <td>{{ i }}</td>
+              <td style="white-space:nowrap;">
+                <button class="small ghost" :disabled="i === 0" @click="moveFile(i, -1)">上移</button>
+                <button class="small ghost" :disabled="i === edit.files.length - 1" @click="moveFile(i, 1)">下移</button>
+              </td>
               <td><input v-model="f.path" style="width:100%;box-sizing:border-box;" /></td>
               <td>{{ fmtSize(f.size) }}</td>
             </tr>
@@ -171,11 +198,25 @@
         </div>
       </div>
     </div>
+
+    <div v-if="confirmOpen" class="modal-mask" style="z-index:60" @click.self="confirmOpen = false">
+      <div class="modal" style="width:min(560px,94vw);">
+        <h3>infohash 将发生变化</h3>
+        <p class="muted" style="font-size:12px;word-break:break-all;">旧：{{ confirmInfo.old }}</p>
+        <p class="muted" style="font-size:12px;word-break:break-all;">新：{{ confirmInfo.new }}</p>
+        <p class="muted" style="font-size:12px;">改名或调整顺序会改变 infohash，已在外部分享的链接将失效。可选择一键舍弃 info 改动（仅保留 tracker 变更），或仍然保存。</p>
+        <div class="row" style="justify-content:flex-end;margin-top:16px;gap:8px;">
+          <button class="ghost" @click="confirmOpen = false" :disabled="editBusy">取消</button>
+          <button class="ghost" @click="chooseDiscard" :disabled="editBusy">一键舍弃 info 改动（保留 tracker）</button>
+          <button @click="chooseKeep" :disabled="editBusy">仍然保存</button>
+        </div>
+      </div>
+    </div>
   </div>
 </template>
 
 <script setup>
-import { onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { api, getToken } from '../api'
 
 const folders = ref([])
@@ -185,6 +226,11 @@ const newFolder = ref('')
 const uploadFile = ref(null)
 const uploadFolder = ref('')
 const uploading = ref(false)
+
+const keyword = ref('')
+const sortBy = ref('updated')
+const page = ref(1)
+const pageSize = 20
 
 const detail = ref(null)
 const detailOpen = ref(false)
@@ -208,6 +254,32 @@ function healthFor(path) {
   return hit ? hit.complete_peers : 0
 }
 
+const filteredTorrents = computed(() => {
+  const kw = keyword.value.trim().toLowerCase()
+  let list = torrents.value
+  if (kw) {
+    list = list.filter((t) =>
+      (t.display_name || '').toLowerCase().includes(kw) || (t.info_hash || '').toLowerCase().includes(kw)
+    )
+  }
+  const arr = [...list]
+  if (sortBy.value === 'name') {
+    arr.sort((a, b) => String(a.display_name || '').localeCompare(String(b.display_name || ''), 'zh-Hans-CN'))
+  } else if (sortBy.value === 'size') {
+    arr.sort((a, b) => (Number(b.size_bytes) || 0) - (Number(a.size_bytes) || 0))
+  } else {
+    arr.sort((a, b) => new Date(b.updated_at || 0) - new Date(a.updated_at || 0))
+  }
+  return arr
+})
+const totalPages = computed(() => Math.max(1, Math.ceil(filteredTorrents.value.length / pageSize)))
+const pagedTorrents = computed(() => {
+  const p = Math.min(page.value, totalPages.value)
+  return filteredTorrents.value.slice((p - 1) * pageSize, p * pageSize)
+})
+watch([keyword, sortBy], () => { page.value = 1 })
+watch(totalPages, (tp) => { if (page.value > tp) page.value = tp })
+
 async function loadFolders() {
   try {
     const d = await api.get('/seeds/folders')
@@ -220,6 +292,7 @@ async function loadTorrents() {
     const q = filterFolder.value !== '' ? ('?folder_id=' + filterFolder.value) : ''
     const d = await api.get('/seeds' + q)
     torrents.value = d.torrents || []
+    page.value = 1
   } catch (e) { notify(e.message, 'err') }
 }
 
@@ -293,6 +366,14 @@ async function openDetail(t) {
   } catch (e) { notify(e.message, 'err') }
 }
 
+async function copyHash(h) {
+  if (!h) return
+  try {
+    await navigator.clipboard.writeText(h)
+    notify('已复制 infohash')
+  } catch (e) { notify('复制失败：' + e.message, 'err') }
+}
+
 async function renameTorrent(t) {
   const v = prompt('新的显示名：', t.display_name)
   if (v === null) return
@@ -336,6 +417,10 @@ const editBusy = ref(false)
 const editMsg = ref('')
 const editMsgType = ref('ok')
 
+const confirmOpen = ref(false)
+const confirmInfo = ref({ old: '', new: '' })
+const pendingPayload = ref(null)
+
 function shortHash(h) { return h ? (h.slice(0, 12) + '…') : '—' }
 
 async function openEdit(t) {
@@ -353,10 +438,20 @@ async function openEdit(t) {
   } catch (e) { notify(e.message, 'err') }
 }
 
+function moveFile(i, dir) {
+  const j = i + dir
+  const arr = edit.value.files
+  if (j < 0 || j >= arr.length) return
+  const item = arr.splice(i, 1)[0]
+  arr.splice(j, 0, item)
+  editPreview.value = null
+}
+
 function buildEditPayload() {
   const trackers = edit.value.trackersText.split(String.fromCharCode(10)).map((x) => x.trim()).filter(Boolean)
   const files = edit.value.files.filter((f) => f.path && f.path !== f.origPath).map((f) => ({ index: f.index, path: f.path }))
-  return { trackers, files }
+  const order = edit.value.files.map((f) => f.index)
+  return { trackers, files, order }
 }
 
 async function previewEdit() {
@@ -372,15 +467,51 @@ async function saveEdit() {
   editBusy.value = true
   editMsg.value = ''
   try {
-    const res = await api.post('/seeds/' + edit.value.id + '/save', buildEditPayload())
+    const payload = buildEditPayload()
+    const prev = await api.post('/seeds/' + edit.value.id + '/preview', payload)
+    editPreview.value = prev
+    if (prev.piece_length_change_unsupported) {
+      editMsg.value = '修改 piece 长度需要重新计算磁盘内容，本任务不支持'
+      editMsgType.value = 'err'
+      return
+    }
+    if (prev.info_changed && prev.new_infohash && prev.new_infohash !== prev.old_infohash) {
+      pendingPayload.value = payload
+      confirmInfo.value = { old: prev.old_infohash, new: prev.new_infohash }
+      confirmOpen.value = true
+      return
+    }
+    await doSave(payload, false)
+  } catch (e) { editMsg.value = e.message; editMsgType.value = 'err' }
+  finally { editBusy.value = false }
+}
+
+async function chooseDiscard() {
+  confirmOpen.value = false
+  const payload = pendingPayload.value
+  await doSave(payload, true)
+}
+async function chooseKeep() {
+  confirmOpen.value = false
+  const payload = pendingPayload.value
+  await doSave(payload, false)
+}
+
+async function doSave(payload, discard) {
+  editBusy.value = true
+  editMsg.value = ''
+  try {
+    const body = { ...payload }
+    if (discard) body.discard_info_changes = true
+    const res = await api.post('/seeds/' + edit.value.id + '/save', body)
     const cur = torrents.value.find((x) => x.id === edit.value.id)
     if (cur && edit.value.display_name && edit.value.display_name !== cur.display_name) {
       await api.patch('/seeds/' + edit.value.id, { display_name: edit.value.display_name })
     }
-    editMsg.value = '保存成功' + (res && res.info_hash ? ('，infohash=' + shortHash(res.info_hash)) : '')
-    editMsgType.value = 'ok'
+    editOpen.value = false
     await loadTorrents()
-    setTimeout(() => { editOpen.value = false }, 700)
+    const tag = discard ? '（已舍弃 info 改动）' : ''
+    notify('保存成功' + tag + (res && res.info_hash ? ('，infohash=' + shortHash(res.info_hash)) : ''))
   } catch (e) { editMsg.value = e.message; editMsgType.value = 'err' }
   finally { editBusy.value = false }
 }

@@ -7,15 +7,24 @@
 
     <div class="card">
       <div class="row" style="justify-content:space-between;align-items:center;">
-        <h3 style="margin:0;">记录列表（{{ records.length }}）</h3>
-        <button class="ghost small" @click="load">刷新</button>
+        <h3 style="margin:0;">记录列表（{{ filteredRecords.length }}）</h3>
+        <div class="row" style="align-items:center;">
+          <select v-model="typeFilter" style="width:auto;">
+            <option value="all">全部</option>
+            <option value="torrent">种子</option>
+            <option value="magnet">磁力链</option>
+            <option value="comment_view">评论查看</option>
+            <option value="download">下载</option>
+          </select>
+          <button class="ghost small" @click="load">刷新</button>
+        </div>
       </div>
-      <table v-if="records.length">
+      <table v-if="filteredRecords.length">
         <thead>
           <tr><th>ID</th><th>类型</th><th>标题</th><th>大小</th><th>创建时间</th><th>操作</th></tr>
         </thead>
         <tbody>
-          <tr v-for="r in records" :key="r.id">
+          <tr v-for="r in filteredRecords" :key="r.id">
             <td>{{ r.id }}</td>
             <td><span class="tag">{{ typeLabel(r.record_type) }}</span></td>
             <td style="max-width:460px;word-break:break-all;">{{ r.title }}</td>
@@ -25,16 +34,22 @@
           </tr>
         </tbody>
       </table>
+      <p v-else-if="records.length" class="muted">无匹配记录</p>
       <p v-else class="muted">暂无记录</p>
     </div>
   </div>
 </template>
 
 <script setup>
-import { onMounted, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { api } from '../api'
 
 const records = ref([])
+const typeFilter = ref('all')
+const filteredRecords = computed(() => {
+  if (typeFilter.value === 'all') return records.value
+  return records.value.filter((r) => r.record_type === typeFilter.value)
+})
 const msg = ref('')
 const msgType = ref('ok')
 function notify(t, type = 'ok') { msg.value = t; msgType.value = type }

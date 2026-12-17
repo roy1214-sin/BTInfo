@@ -19,7 +19,10 @@
             <td>{{ groupName(u.group_id) }}</td>
             <td><span class="tag" :class="statusClass(u.status)">{{ statusLabel(u.status) }}</span></td>
             <td>{{ u.is_admin ? '是' : '否' }}</td>
-            <td><button class="small ghost" @click="openEdit(u)">编辑</button></td>
+            <td>
+              <button class="small ghost" @click="openEdit(u)">编辑</button>
+              <button class="small danger" @click="removeUser(u)">删除</button>
+            </td>
           </tr>
         </tbody>
       </table>
@@ -106,6 +109,14 @@ function openEdit(u) {
     storage_limit: '', magnet_limit: '', comment_view_limit: '', download_limit: '', download_traffic_limit: '',
     comment_view_policy: ''
   })
+}
+async function removeUser(u) {
+  if (!confirm('确定删除用户「' + u.username + '」？此操作不可恢复。')) return
+  try {
+    await api.del('/admin/users/' + u.id)
+    notify('用户已删除')
+    await load()
+  } catch (e) { notify(e.message, 'err') }
 }
 async function save() {
   const body = { email: form.email, status: form.status }

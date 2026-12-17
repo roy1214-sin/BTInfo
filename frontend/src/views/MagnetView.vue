@@ -20,18 +20,24 @@
 
     <div class="card">
       <div class="row" style="justify-content:space-between;align-items:center;">
-        <h3 style="margin:0;">任务列表（{{ tasks.length }}）</h3>
+        <h3 style="margin:0;">任务列表（{{ filteredTasks.length }}）</h3>
         <div class="row" style="align-items:center;">
           <span v-if="polling" class="muted">轮询中…</span>
+          <select v-model="statusFilter" style="width:auto;">
+            <option value="all">全部</option>
+            <option value="converting">转换中</option>
+            <option value="completed">已完成</option>
+            <option value="failed">失败</option>
+          </select>
           <button class="ghost small" @click="load">刷新</button>
         </div>
       </div>
-      <table v-if="tasks.length">
+      <table v-if="filteredTasks.length">
         <thead>
           <tr><th>ID</th><th>状态</th><th>标签</th><th>文件名</th><th>Info Hash</th><th>创建时间</th><th>操作</th></tr>
         </thead>
         <tbody>
-          <tr v-for="t in tasks" :key="t.id">
+          <tr v-for="t in filteredTasks" :key="t.id">
             <td>{{ t.id }}</td>
             <td><span class="tag" :class="statusClass(t.status)">{{ t.status_label }}</span></td>
             <td>{{ t.label }}</td>
@@ -46,16 +52,24 @@
           </tr>
         </tbody>
       </table>
+      <p v-else-if="tasks.length" class="muted">无匹配任务</p>
       <p v-else class="muted">暂无任务</p>
     </div>
   </div>
 </template>
 
 <script setup>
-import { onMounted, onUnmounted, reactive, ref } from 'vue'
+import { computed, onMounted, onUnmounted, reactive, ref } from 'vue'
 import { api, getToken } from '../api'
 
 const tasks = ref([])
+const statusFilter = ref('all')
+const filteredTasks = computed(() => {
+  const f = statusFilter.value
+  if (f === 'all') return tasks.value
+  if (f === 'converting') return tasks.value.filter((t) => t.status === 'pending' || t.status === 'fetching')
+  return tasks.value.filter((t) => t.status === f)
+})
 const form = reactive({ magnet_uri: '', label: '' })
 const submitting = ref(false)
 const polling = ref(false)
