@@ -2,13 +2,15 @@
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Body, Depends
+from datetime import datetime, timezone
+
+from fastapi import APIRouter, Body, Depends, File, Form, UploadFile
 from fastapi.responses import JSONResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..deps import get_current_admin, get_db
-from ..errors import ApiError
-from ..models import User
+from ..errors import ApiError, NotFoundError
+from ..models import TrackerSource, User
 from ..services import audit_service, dht_service, settings_service, tracker_service
 
 router = APIRouter(prefix="/admin", tags=["admin-system"])
@@ -40,7 +42,10 @@ async def update_magnet_settings(payload: dict = Body(default_factory=dict), ses
 # --------------------------------------------------------------- Tracker 配置
 @router.get("/tracker-config")
 async def get_tracker_config(session: AsyncSession = Depends(get_db), admin: User = Depends(get_current_admin)) -> JSONResponse:
-    pool = await tracker_service.list_pool(session)
+    await tracker_service.ensure_legacy_source(session)
+    await session.commit()
+    sources = await tracker_service.list_sources(session)
+    effective = await tracker_service.get_effective_trackers(session)
     return JSONResponse({
         "ok": True,
         "settings": {
@@ -48,7 +53,9 @@ async def get_tracker_config(session: AsyncSession = Depends(get_db), admin: Use
             "parse_format": await settings_service.get_setting(session, settings_service.TRACKER_PARSE_FORMAT),
             "refresh_interval": await settings_service.get_setting(session, settings_service.TRACKER_REFRESH_INTERVAL),
             "valid_formats": list(tracker_service.VALID_FORMATS),
-            "pool_count": len(pool),
+            "pool_count": len(effective),
+            "source_count": len(sources),
+            "effective_count": len(effective),
         },
     })
 
@@ -76,14 +83,187 @@ async def update_tracker_config(payload: dict = Body(default_factory=dict), sess
     return JSONResponse({"ok": True, "message": "Tracker 配置已更新"})
 
 
+# --------------------------------------------------------------- Tracker 多来源
+@router.get("/tracker-sources")
+async def list_tracker_sources(session: AsyncSession = Depends(get_db), admin: User = Depends(get_current_admin)) -> JSONResponse:
+    await tracker_service.ensure_legacy_source(session)
+    await session.commit()
+    sources = await tracker_service.list_sources(session)
+    effective = await tracker_service.get_effective_trackers(session)
+    return JSONResponse({
+        "ok": True,
+        "count": len(sources),
+        "effective_count": len(effective),
+        "sources": [tracker_service.source_public(s, with_trackers=False) for s in sources],
+    })
+
+
+@router.post("/tracker-sources/import")
+async def import_tracker_source(
+    file: UploadFile = File(...),
+    name: str = Form(""),
+    parse_format: str = Form(""),
+    enabled: bool = Form(True),
+    session: AsyncSession = Depends(get_db),
+    admin: User = Depends(get_current_admin),
+) -> JSONResponse:
+    raw = await file.read()
+    if not raw:
+        raise ApiError("上传文件为空", status_code=400, field="file")
+    try:
+        text = raw.decode("utf-8")
+    except UnicodeDecodeError:
+        text = raw.decode("utf-8", errors="ignore")
+    fmt = (parse_format or "").strip()
+    if fmt not in tracker_service.VALID_FORMATS:
+        fname = (file.filename or "").lower()
+        fmt = "json" if fname.endswith(".json") else "lines"
+    src = TrackerSource(
+        name=(name or file.filename or "导入来源").strip()[:128],
+        source_type="file",
+        content=text,
+        parse_format=fmt,
+        enabled=bool(enabled),
+        trackers_json="[]",
+    )
+    session.add(src)
+    await session.flush()
+    result = await tracker_service.refresh_source(session, src)
+    effective = await tracker_service.rebuild_effective(session)
+    audit_service.add_log(session, admin, "tracker_source_import", "tracker_source", str(src.id), f"fmt={fmt} ok={result['ok']} count={result['count']}")
+    await session.commit()
+    return JSONResponse({
+        "ok": True,
+        "message": "导入完成",
+        "source": tracker_service.source_public(src, with_trackers=True),
+        "refresh": {"ok": result["ok"], "count": result["count"], "error": result["error"]},
+        "effective_count": effective,
+    })
+
+
+@router.post("/tracker-sources")
+async def create_tracker_source(payload: dict = Body(default_factory=dict), session: AsyncSession = Depends(get_db), admin: User = Depends(get_current_admin)) -> JSONResponse:
+    source_type = str(payload.get("source_type") or "manual").strip()
+    if source_type not in tracker_service.VALID_SOURCE_TYPES:
+        raise ApiError(f"source_type 仅支持 {', '.join(tracker_service.VALID_SOURCE_TYPES)}", status_code=400, field="source_type")
+    parse_format = str(payload.get("parse_format") or "lines").strip()
+    if parse_format not in tracker_service.VALID_FORMATS:
+        raise ApiError(f"parse_format 仅支持 {', '.join(tracker_service.VALID_FORMATS)}", status_code=400, field="parse_format")
+    content = str(payload.get("content") or "").strip()
+    if not content:
+        raise ApiError("来源内容不能为空", status_code=400, field="content")
+    name = str(payload.get("name") or "").strip() or "未命名来源"
+    enabled = payload.get("enabled", True)
+    src = TrackerSource(
+        name=name[:128],
+        source_type=source_type,
+        content=content,
+        parse_format=parse_format,
+        enabled=bool(enabled),
+        trackers_json="[]",
+    )
+    session.add(src)
+    await session.flush()
+    result = await tracker_service.refresh_source(session, src)
+    effective = await tracker_service.rebuild_effective(session)
+    audit_service.add_log(session, admin, "tracker_source_create", "tracker_source", str(src.id), f"type={source_type} fmt={parse_format} ok={result['ok']}")
+    await session.commit()
+    return JSONResponse({
+        "ok": True,
+        "message": "来源已新增" + ("" if result["ok"] else "（首次解析失败，可稍后单独刷新）"),
+        "source": tracker_service.source_public(src, with_trackers=True),
+        "refresh": {"ok": result["ok"], "count": result["count"], "error": result["error"]},
+        "effective_count": effective,
+    })
+
+
+@router.put("/tracker-sources/{source_id}")
+async def update_tracker_source(source_id: int, payload: dict = Body(default_factory=dict), session: AsyncSession = Depends(get_db), admin: User = Depends(get_current_admin)) -> JSONResponse:
+    src = await tracker_service.get_source(session, source_id)
+    if src is None:
+        raise NotFoundError("Tracker 来源不存在")
+    content_changed = False
+    if "name" in payload:
+        src.name = str(payload["name"] or "").strip()[:128] or src.name
+    if "source_type" in payload:
+        st = str(payload["source_type"]).strip()
+        if st not in tracker_service.VALID_SOURCE_TYPES:
+            raise ApiError(f"source_type 仅支持 {', '.join(tracker_service.VALID_SOURCE_TYPES)}", status_code=400, field="source_type")
+        if st != src.source_type:
+            src.source_type = st
+            content_changed = True
+    if "content" in payload:
+        c = str(payload["content"] or "").strip()
+        if c != src.content:
+            src.content = c
+            content_changed = True
+    if "parse_format" in payload:
+        fmt = str(payload["parse_format"]).strip()
+        if fmt not in tracker_service.VALID_FORMATS:
+            raise ApiError(f"parse_format 仅支持 {', '.join(tracker_service.VALID_FORMATS)}", status_code=400, field="parse_format")
+        if fmt != src.parse_format:
+            src.parse_format = fmt
+            content_changed = True
+    if "enabled" in payload:
+        src.enabled = bool(payload["enabled"])
+    src.updated_at = datetime.now(timezone.utc).replace(tzinfo=None)
+    await session.flush()
+    if content_changed:
+        await tracker_service.refresh_source(session, src)
+    effective = await tracker_service.rebuild_effective(session)
+    audit_service.add_log(session, admin, "tracker_source_update", "tracker_source", str(src.id), str(payload))
+    await session.commit()
+    return JSONResponse({
+        "ok": True,
+        "message": "来源已更新",
+        "source": tracker_service.source_public(src, with_trackers=True),
+        "effective_count": effective,
+    })
+
+
+@router.delete("/tracker-sources/{source_id}")
+async def delete_tracker_source(source_id: int, session: AsyncSession = Depends(get_db), admin: User = Depends(get_current_admin)) -> JSONResponse:
+    src = await tracker_service.get_source(session, source_id)
+    if src is None:
+        raise NotFoundError("Tracker 来源不存在")
+    await session.delete(src)
+    await session.flush()
+    effective = await tracker_service.rebuild_effective(session)
+    audit_service.add_log(session, admin, "tracker_source_delete", "tracker_source", str(source_id), "")
+    await session.commit()
+    return JSONResponse({"ok": True, "message": "来源已删除", "effective_count": effective})
+
+
+@router.post("/tracker-sources/{source_id}/refresh")
+async def refresh_tracker_source(source_id: int, session: AsyncSession = Depends(get_db), admin: User = Depends(get_current_admin)) -> JSONResponse:
+    src = await tracker_service.get_source(session, source_id)
+    if src is None:
+        raise NotFoundError("Tracker 来源不存在")
+    result = await tracker_service.refresh_source(session, src)
+    effective = await tracker_service.rebuild_effective(session)
+    audit_service.add_log(session, admin, "tracker_source_refresh", "tracker_source", str(source_id), f"ok={result['ok']} count={result['count']}")
+    await session.commit()
+    return JSONResponse({
+        "ok": result["ok"],
+        "result": result,
+        "source": tracker_service.source_public(src, with_trackers=True),
+        "effective_count": effective,
+    })
+
+
+@router.get("/trackers/effective")
+async def list_effective_trackers(session: AsyncSession = Depends(get_db), admin: User = Depends(get_current_admin)) -> JSONResponse:
+    effective = await tracker_service.get_effective_trackers(session)
+    return JSONResponse({"ok": True, "count": len(effective), "trackers": effective})
+
+
+# --------------------------------------------------------------- 兼容旧接口
 @router.post("/trackers/refresh")
 async def manual_refresh(session: AsyncSession = Depends(get_db), admin: User = Depends(get_current_admin)) -> JSONResponse:
-    url = await settings_service.get_setting(session, settings_service.TRACKER_SOURCE_URL) or ""
-    fmt = await settings_service.get_setting(session, settings_service.TRACKER_PARSE_FORMAT) or "lines"
-    result = await tracker_service.refresh(session, url, fmt)
+    result = await tracker_service.refresh_all(session)
     audit_service.add_log(
         session, admin, "tracker_refresh", "tracker", "pool",
-        f"ok={result['ok']} before={result['before']} after={result['after']} added={result['added']} err={result.get('error')}",
+        f"sources={result['sources']} ok={result['ok_sources']} effective={result['effective']}",
     )
     await session.commit()
     return JSONResponse({"ok": result["ok"], "result": result})
@@ -91,11 +271,11 @@ async def manual_refresh(session: AsyncSession = Depends(get_db), admin: User = 
 
 @router.get("/trackers")
 async def list_trackers(session: AsyncSession = Depends(get_db), admin: User = Depends(get_current_admin)) -> JSONResponse:
-    pool = await tracker_service.list_pool(session)
+    effective = await tracker_service.get_effective_trackers(session)
     return JSONResponse({
         "ok": True,
-        "count": len(pool),
-        "trackers": [{"id": t.id, "url": t.url, "source": t.source} for t in pool],
+        "count": len(effective),
+        "trackers": [{"url": u, "source": "effective"} for u in effective],
     })
 
 

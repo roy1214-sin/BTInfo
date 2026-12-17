@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import re
 from pathlib import Path
 
 from fastapi import APIRouter, Body, Depends
@@ -51,11 +52,30 @@ def _magnet_name(magnet: str) -> str:
     return magnet[:200]
 
 
+_HEX40 = re.compile(r"^[0-9a-fA-F]{40}$")
+_BASE32_32 = re.compile(r"^[A-Za-z2-7]{32}$")
+
+
+def normalize_magnet(value: str) -> str:
+    """把输入规范化为磁力链：裸 infohash（40 hex / 32 base32）自动转 magnet。"""
+    v = (value or "").strip()
+    if v.startswith("magnet:?"):
+        return v
+    if _HEX40.match(v) or _BASE32_32.match(v):
+        return f"magnet:?xt=urn:btih:{v}"
+    return ""
+
+
 @router.post("/tasks")
 async def submit_task(payload: dict = Body(default_factory=dict), user: User = Depends(get_current_user), session: AsyncSession = Depends(get_db)) -> JSONResponse:
-    magnet_uri = str(payload.get("magnet_uri") or "").strip()
-    if not magnet_uri.startswith("magnet:?"):
-        raise ApiError("magnet_uri 必须是合法的磁力链（以 magnet:? 开头）", status_code=400, field="magnet_uri")
+    raw = str(payload.get("magnet_uri") or "").strip()
+    magnet_uri = normalize_magnet(raw)
+    if not magnet_uri:
+        raise ApiError(
+            "请输入磁力链（以 magnet:? 开头）或 40 位 infohash / 32 位 base32",
+            status_code=400,
+            field="magnet_uri",
+        )
 
     # 条目配额闸门（失败也扣，故在提交时即扣减并落一条 magnet 记录）
     group = await quota_service.get_group_for_user(session, user)

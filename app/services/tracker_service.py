@@ -1,22 +1,44 @@
-"""Tracker 刷新服务：格式解析、合并去重、失败保留旧列表、定时刷新。"""
+"""Tracker 刷新服务：多来源管理、格式解析、合并去重、生效集合维护、定时刷新。
+
+生效集合约定：每条 TrackerSource 解析出的 tracker 列表存入 ``trackers_json``；
+所有 **启用** 来源的列表并集（去重后）重建到 ``tracker_pool`` 作为「生效集合」，
+磁力链转换时读取该集合写入 announce / announce-list。
+"""
 
 from __future__ import annotations
 
 import json
 import logging
+from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 
 import httpx
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from ..models import TrackerPool
+from ..models import TrackerPool, TrackerSource
 from . import settings_service
 
 log = logging.getLogger("btinfo.tracker")
 
 VALID_FORMATS = ("lines", "comma", "json")
+VALID_SOURCE_TYPES = ("url", "manual", "file")
 _scheduler = None
+
+
+def _now() -> datetime:
+    return datetime.now(timezone.utc).replace(tzinfo=None)
+
+
+def _dedupe(items: List[str]) -> List[str]:
+    seen: set = set()
+    out: List[str] = []
+    for it in items:
+        u = (it or "").strip()
+        if u and u not in seen:
+            seen.add(u)
+            out.append(u)
+    return out
 
 
 def parse_trackers(text: str, fmt: str) -> List[str]:
@@ -39,56 +61,170 @@ async def fetch_url(url: str, timeout: float = 10.0) -> str:
         return resp.text
 
 
+# --------------------------------------------------------------- 来源公共视图
+def source_public(s: TrackerSource, with_trackers: bool = False) -> Dict[str, Any]:
+    try:
+        trackers = json.loads(s.trackers_json or "[]")
+        if not isinstance(trackers, list):
+            trackers = []
+    except (ValueError, TypeError):
+        trackers = []
+    out = {
+        "id": s.id,
+        "name": s.name,
+        "source_type": s.source_type,
+        "content": s.content,
+        "parse_format": s.parse_format,
+        "enabled": bool(s.enabled),
+        "tracker_count": len(trackers),
+        "last_refresh_at": s.last_refresh_at.isoformat() if s.last_refresh_at else None,
+        "last_refresh_status": s.last_refresh_status,
+        "last_refresh_message": s.last_refresh_message,
+        "created_at": s.created_at.isoformat() if s.created_at else None,
+        "updated_at": s.updated_at.isoformat() if s.updated_at else None,
+    }
+    if with_trackers:
+        out["trackers"] = trackers
+    return out
+
+
+async def list_sources(session: AsyncSession) -> List[TrackerSource]:
+    return list((await session.execute(select(TrackerSource).order_by(TrackerSource.id))).scalars().all())
+
+
+async def get_source(session: AsyncSession, source_id: int) -> Optional[TrackerSource]:
+    return await session.get(TrackerSource, source_id)
+
+
+async def ensure_legacy_source(session: AsyncSession) -> None:
+    """兼容旧版单一 source_url 配置：若尚无任何来源且旧设置存在，则迁移为一条 URL 来源。"""
+    existing = (await session.execute(select(TrackerSource.id).limit(1))).scalars().first()
+    if existing is not None:
+        return
+    url = await settings_service.get_setting(session, settings_service.TRACKER_SOURCE_URL) or ""
+    fmt = await settings_service.get_setting(session, settings_service.TRACKER_PARSE_FORMAT) or "lines"
+    if not str(url).strip():
+        return
+    src = TrackerSource(
+        name="默认来源",
+        source_type="url",
+        content=str(url).strip(),
+        parse_format=fmt if fmt in VALID_FORMATS else "lines",
+        enabled=True,
+        trackers_json="[]",
+    )
+    session.add(src)
+    await session.flush()
+
+
+# --------------------------------------------------------------- 解析 / 刷新
+async def parse_source(source: TrackerSource) -> List[str]:
+    """根据来源类型解析出 tracker 列表（不写库）。URL 来源会实时拉取。"""
+    fmt = source.parse_format or "lines"
+    if fmt not in VALID_FORMATS:
+        fmt = "lines"
+    if source.source_type == "url":
+        url = (source.content or "").strip()
+        if not url:
+            raise ValueError("URL 来源缺少 URL")
+        text = await fetch_url(url)
+    else:
+        text = source.content or ""
+    if not text.strip():
+        raise ValueError("来源内容为空")
+    return _dedupe(parse_trackers(text, fmt))
+
+
+async def refresh_source(session: AsyncSession, source: TrackerSource) -> Dict[str, Any]:
+    """刷新单条来源：解析并写入 trackers_json 与最近刷新状态。失败保留旧结果。"""
+    try:
+        parsed = await parse_source(source)
+        if not parsed:
+            raise ValueError("解析结果为空")
+        source.trackers_json = json.dumps(parsed, ensure_ascii=False)
+        source.last_refresh_at = _now()
+        source.last_refresh_status = "ok"
+        source.last_refresh_message = None
+        source.updated_at = _now()
+        await session.flush()
+        log.info("tracker source %s refresh ok count=%s", source.id, len(parsed))
+        return {"ok": True, "count": len(parsed), "trackers": parsed, "error": None}
+    except Exception as exc:  # noqa: BLE001
+        source.last_refresh_at = _now()
+        source.last_refresh_status = "failed"
+        source.last_refresh_message = f"{type(exc).__name__}: {exc}"
+        source.updated_at = _now()
+        await session.flush()
+        log.warning("tracker source %s refresh failed: %s", source.id, exc)
+        return {"ok": False, "count": 0, "trackers": [], "error": source.last_refresh_message}
+
+
+# --------------------------------------------------------------- 生效集合
+async def rebuild_effective(session: AsyncSession) -> int:
+    """重算生效集合：所有启用来源并集去重，重建 tracker_pool。返回生效数量。"""
+    sources = await list_sources(session)
+    merged: List[str] = []
+    seen: set = set()
+    for s in sources:
+        if not s.enabled:
+            continue
+        try:
+            trackers = json.loads(s.trackers_json or "[]")
+        except (ValueError, TypeError):
+            trackers = []
+        if not isinstance(trackers, list):
+            trackers = []
+        for u in trackers:
+            u = str(u).strip()
+            if u and u not in seen:
+                seen.add(u)
+                merged.append(u)
+    await session.execute(delete(TrackerPool))
+    for u in merged:
+        session.add(TrackerPool(url=u, source="effective"))
+    await session.flush()
+    return len(merged)
+
+
+async def get_effective_trackers(session: AsyncSession) -> List[str]:
+    rows = (await session.execute(select(TrackerPool.url).order_by(TrackerPool.id))).scalars().all()
+    return [u for u in rows if u]
+
+
 async def list_pool(session: AsyncSession) -> List[TrackerPool]:
     return list((await session.execute(select(TrackerPool).order_by(TrackerPool.id))).scalars().all())
 
 
-async def refresh(session: AsyncSession, source_url: str, fmt: str) -> Dict[str, Any]:
-    """拉取并合并 tracker；任何失败均保留旧列表，不覆盖。"""
-    existing = await list_pool(session)
-    before = len(existing)
-    existing_urls = {t.url for t in existing}
-    try:
-        if not source_url:
-            raise ValueError("未配置 tracker 来源 URL")
-        if fmt not in VALID_FORMATS:
-            raise ValueError(f"未知的解析格式：{fmt}")
-        text = await fetch_url(source_url)
-        parsed = parse_trackers(text, fmt)
-        if not parsed:
-            raise ValueError("解析结果为空")
-    except Exception as exc:  # noqa: BLE001
-        log.warning("tracker refresh failed, keep old list (before=%s): %s", before, exc)
-        return {
-            "ok": False,
-            "before": before,
-            "after": before,
-            "added": 0,
-            "parsed": 0,
-            "error": f"{type(exc).__name__}: {exc}",
-        }
-
-    added = 0
-    for url in parsed:
-        if url not in existing_urls:
-            session.add(TrackerPool(url=url, source=source_url))
-            existing_urls.add(url)
-            added += 1
+async def refresh_all(session: AsyncSession) -> Dict[str, Any]:
+    """刷新所有来源并重建生效集合。"""
+    sources = await list_sources(session)
+    if not sources:
+        await ensure_legacy_source(session)
+        sources = await list_sources(session)
+    results = []
+    for s in sources:
+        r = await refresh_source(session, s)
+        results.append({"id": s.id, "name": s.name, "ok": r["ok"], "count": r["count"], "error": r["error"]})
+    effective = await rebuild_effective(session)
     await session.commit()
-    after = before + added
-    log.info("tracker refresh ok added=%s before=%s after=%s", added, before, after)
-    return {"ok": True, "before": before, "after": after, "added": added, "parsed": len(parsed), "error": None}
+    ok_count = sum(1 for r in results if r["ok"])
+    return {
+        "ok": ok_count == len(results) if results else False,
+        "sources": len(results),
+        "ok_sources": ok_count,
+        "effective": effective,
+        "results": results,
+    }
 
 
+# --------------------------------------------------------------- 定时刷新
 async def scheduled_refresh() -> None:
     from ..db import database
 
     if database.sessionmaker is None:
         return
     async with database.sessionmaker() as s:
-        url = await settings_service.get_setting(s, settings_service.TRACKER_SOURCE_URL) or ""
-        fmt = await settings_service.get_setting(s, settings_service.TRACKER_PARSE_FORMAT) or "lines"
-        await refresh(s, url, fmt)
+        await refresh_all(s)
 
 
 def start_scheduler(interval_seconds: int) -> None:

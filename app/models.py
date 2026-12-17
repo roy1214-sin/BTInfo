@@ -161,7 +161,7 @@ class MagnetTask(Base):
 
 
 class TrackerPool(Base):
-    """Tracker 池（刷新时合并去重，失败/解析失败不覆盖旧列表）。"""
+    """生效 Tracker 集合（由所有启用来源解析结果合并去重后的快照）。"""
 
     __tablename__ = "tracker_pool"
 
@@ -169,6 +169,30 @@ class TrackerPool(Base):
     url: Mapped[str] = mapped_column(String(512), unique=True, nullable=False, index=True)
     source: Mapped[Optional[str]] = mapped_column(String(512), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=_now, nullable=False)
+
+
+class TrackerSource(Base):
+    """Tracker 来源：URL 拉取 / 手动粘贴 / 上传文件导入，多来源、可单独刷新与启停。
+
+    trackers_json 保存该来源最近一次解析出的 tracker 列表（JSON 数组字符串）；
+    所有启用来源的并集（去重）写入 tracker_pool 作为「生效集合」，供磁力链转换注入。
+    """
+
+    __tablename__ = "tracker_sources"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    name: Mapped[str] = mapped_column(String(128), nullable=False, default="")
+    # url（拉取 content 作为 URL）/ manual（content 即粘贴文本）/ file（content 即文件文本）
+    source_type: Mapped[str] = mapped_column(String(16), default="manual", nullable=False)
+    content: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    parse_format: Mapped[str] = mapped_column(String(16), default="lines", nullable=False)
+    enabled: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    trackers_json: Mapped[str] = mapped_column(Text, nullable=False, default="[]")
+    last_refresh_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+    last_refresh_status: Mapped[Optional[str]] = mapped_column(String(16), nullable=True)
+    last_refresh_message: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=_now, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=_now, nullable=False)
 
 
 class TorrentFolder(Base):

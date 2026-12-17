@@ -176,71 +176,15 @@
         </div>
       </div>
     </div>
-    <div v-if="editOpen && edit" class="modal-mask" @click.self="editOpen = false">
-      <div class="modal" style="width:min(820px,96vw);max-height:90vh;overflow:auto;">
-        <h3>编辑种子：{{ edit.display_name }}</h3>
-        <div v-if="editMsg" class="notice" :class="editMsgType">{{ editMsg }}</div>
-
-        <div class="field">
-          <label>显示名</label>
-          <input v-model="edit.display_name" />
-        </div>
-
-        <div class="field">
-          <label>Tracker 列表（每行一个，可增删改）</label>
-          <textarea v-model="edit.trackersText" rows="4" style="width:100%;box-sizing:border-box;"></textarea>
-        </div>
-
-        <h3 style="margin-top:12px;">文件（{{ edit.files.length }} 个，可改名、可上移/下移调整顺序）</h3>
-        <table v-if="edit.files.length">
-          <thead><tr><th>#</th><th>排序</th><th>路径</th><th>大小</th></tr></thead>
-          <tbody>
-            <tr v-for="(f, i) in edit.files" :key="f.index">
-              <td>{{ i }}</td>
-              <td style="white-space:nowrap;">
-                <button class="small ghost" :disabled="i === 0" @click="moveFile(i, -1)">上移</button>
-                <button class="small ghost" :disabled="i === edit.files.length - 1" @click="moveFile(i, 1)">下移</button>
-              </td>
-              <td><input v-model="f.path" style="width:100%;box-sizing:border-box;" /></td>
-              <td>{{ fmtSize(f.size) }}</td>
-            </tr>
-          </tbody>
-        </table>
-        <p v-else class="muted">无文件信息</p>
-
-        <p v-if="editPreview" class="muted" style="font-size:12px;margin-top:10px;">
-          预览：{{ (editPreview.changed || editPreview.info_changed) ? '有改动' : '无改动' }} · infohash {{ shortHash(editPreview.old_infohash) }} → {{ editPreview.piece_length_change_unsupported ? '（不支持改 piece 长度）' : shortHash(editPreview.new_infohash) }}
-        </p>
-
-        <div class="row" style="justify-content:space-between;align-items:center;margin-top:16px;">
-          <button class="ghost small" @click="previewEdit" :disabled="editBusy">预览变更</button>
-          <div class="row">
-            <button class="ghost" @click="editOpen = false">取消</button>
-            <button @click="saveEdit" :disabled="editBusy">{{ editBusy ? '保存中…' : '保存' }}</button>
-          </div>
-        </div>
-      </div>
-    </div>
-
-    <div v-if="confirmOpen" class="modal-mask" style="z-index:60" @click.self="confirmOpen = false">
-      <div class="modal" style="width:min(560px,94vw);">
-        <h3>infohash 将发生变化</h3>
-        <p class="muted" style="font-size:12px;word-break:break-all;">旧：{{ confirmInfo.old }}</p>
-        <p class="muted" style="font-size:12px;word-break:break-all;">新：{{ confirmInfo.new }}</p>
-        <p class="muted" style="font-size:12px;">改名或调整顺序会改变 infohash，已在外部分享的链接将失效。可选择一键舍弃 info 改动（仅保留 tracker 变更），或仍然保存。</p>
-        <div class="row" style="justify-content:flex-end;margin-top:16px;gap:8px;">
-          <button class="ghost" @click="confirmOpen = false" :disabled="editBusy">取消</button>
-          <button class="ghost" @click="chooseDiscard" :disabled="editBusy">一键舍弃 info 改动（保留 tracker）</button>
-          <button @click="chooseKeep" :disabled="editBusy">仍然保存</button>
-        </div>
-      </div>
-    </div>
   </div>
 </template>
 
 <script setup>
 import { computed, onMounted, ref, watch } from 'vue'
+import { useRouter } from 'vue-router'
 import { api, getToken } from '../api'
+
+const router = useRouter()
 
 const folders = ref([])
 const torrents = ref([])
@@ -478,110 +422,8 @@ async function download(t) {
   } catch (e) { notify(e.message, 'err') }
 }
 
-const editOpen = ref(false)
-const edit = ref(null)
-const editPreview = ref(null)
-const editBusy = ref(false)
-const editMsg = ref('')
-const editMsgType = ref('ok')
-
-const confirmOpen = ref(false)
-const confirmInfo = ref({ old: '', new: '' })
-const pendingPayload = ref(null)
-
-function shortHash(h) { return h ? (h.slice(0, 12) + '…') : '—' }
-
-async function openEdit(t) {
-  try {
-    const info = await api.get('/seeds/' + t.id)
-    edit.value = {
-      id: t.id,
-      display_name: info.torrent.display_name,
-      trackersText: (info.trackers || []).join(String.fromCharCode(10)),
-      files: (info.files || []).map((f) => ({ index: f.index, path: f.path, origPath: f.path, size: f.size }))
-    }
-    editPreview.value = null
-    editMsg.value = ''
-    editOpen.value = true
-  } catch (e) { notify(e.message, 'err') }
-}
-
-function moveFile(i, dir) {
-  const j = i + dir
-  const arr = edit.value.files
-  if (j < 0 || j >= arr.length) return
-  const item = arr.splice(i, 1)[0]
-  arr.splice(j, 0, item)
-  editPreview.value = null
-}
-
-function buildEditPayload() {
-  const trackers = edit.value.trackersText.split(String.fromCharCode(10)).map((x) => x.trim()).filter(Boolean)
-  const files = edit.value.files.filter((f) => f.path && f.path !== f.origPath).map((f) => ({ index: f.index, path: f.path }))
-  const order = edit.value.files.map((f) => f.index)
-  return { trackers, files, order }
-}
-
-async function previewEdit() {
-  editBusy.value = true
-  editMsg.value = ''
-  try {
-    editPreview.value = await api.post('/seeds/' + edit.value.id + '/preview', buildEditPayload())
-  } catch (e) { editMsg.value = e.message; editMsgType.value = 'err' }
-  finally { editBusy.value = false }
-}
-
-async function saveEdit() {
-  editBusy.value = true
-  editMsg.value = ''
-  try {
-    const payload = buildEditPayload()
-    const prev = await api.post('/seeds/' + edit.value.id + '/preview', payload)
-    editPreview.value = prev
-    if (prev.piece_length_change_unsupported) {
-      editMsg.value = '修改 piece 长度需要重新计算磁盘内容，本任务不支持'
-      editMsgType.value = 'err'
-      return
-    }
-    if (prev.info_changed && prev.new_infohash && prev.new_infohash !== prev.old_infohash) {
-      pendingPayload.value = payload
-      confirmInfo.value = { old: prev.old_infohash, new: prev.new_infohash }
-      confirmOpen.value = true
-      return
-    }
-    await doSave(payload, false)
-  } catch (e) { editMsg.value = e.message; editMsgType.value = 'err' }
-  finally { editBusy.value = false }
-}
-
-async function chooseDiscard() {
-  confirmOpen.value = false
-  const payload = pendingPayload.value
-  await doSave(payload, true)
-}
-async function chooseKeep() {
-  confirmOpen.value = false
-  const payload = pendingPayload.value
-  await doSave(payload, false)
-}
-
-async function doSave(payload, discard) {
-  editBusy.value = true
-  editMsg.value = ''
-  try {
-    const body = { ...payload }
-    if (discard) body.discard_info_changes = true
-    const res = await api.post('/seeds/' + edit.value.id + '/save', body)
-    const cur = torrents.value.find((x) => x.id === edit.value.id)
-    if (cur && edit.value.display_name && edit.value.display_name !== cur.display_name) {
-      await api.patch('/seeds/' + edit.value.id, { display_name: edit.value.display_name })
-    }
-    editOpen.value = false
-    await loadTorrents()
-    const tag = discard ? '（已舍弃 info 改动）' : ''
-    notify('保存成功' + tag + (res && res.info_hash ? ('，infohash=' + shortHash(res.info_hash)) : ''))
-  } catch (e) { editMsg.value = e.message; editMsgType.value = 'err' }
-  finally { editBusy.value = false }
+function openEdit(t) {
+  router.push('/seed-edit?torrent=' + t.id)
 }
 
 onMounted(async () => {

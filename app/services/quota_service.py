@@ -9,13 +9,14 @@
 
 from __future__ import annotations
 
+import os
 from typing import Any, Optional, Tuple
 
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..errors import QuotaError
-from ..models import Record, User, UserGroup
+from ..models import Record, Torrent, User, UserGroup
 
 # 新增动作类别 -> 对应配额字段
 CATEGORY_FIELD = {
@@ -67,6 +68,23 @@ def resolve_comment_policy(user: Any, group: Optional[Any], default: str = "on_s
 
 
 async def compute_usage(session: AsyncSession, user_id: int, field: str) -> int:
+    # 存储空间 = 磁盘上该用户所有 .torrent 文件的实际字节数之和（KB 级），
+    # 而非种子内容大小；这样历史上误记的 Record.size_bytes 也能被自动纠正。
+    if field == "storage_limit":
+        rows = (
+            await session.execute(
+                select(Torrent.torrent_path).where(Torrent.user_id == user_id)
+            )
+        ).scalars().all()
+        total = 0
+        for path in rows:
+            if not path:
+                continue
+            try:
+                total += os.path.getsize(path)
+            except OSError:
+                continue
+        return int(total)
     measure, rtype = _FIELD_MEASURE[field]
     if measure == "sum":
         stmt = select(func.coalesce(func.sum(Record.size_bytes), 0)).where(

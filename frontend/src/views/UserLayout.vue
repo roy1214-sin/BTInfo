@@ -5,6 +5,7 @@
       <router-link to="/dashboard">工作台</router-link>
       <router-link to="/magnet">磁力链转种子</router-link>
       <router-link to="/torrents">种子库</router-link>
+      <router-link to="/seed-edit">种子编辑</router-link>
       <router-link to="/myrecords">我的记录</router-link>
       <router-link to="/comments">评论查看</router-link>
       <router-link v-if="auth.isAdmin" to="/admin">管理后台</router-link>

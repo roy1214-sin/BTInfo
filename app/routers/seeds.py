@@ -26,6 +26,7 @@ from ..services import (
     libtorrent_service,
     quota_service,
     torrent_service,
+    tracker_service,
 )
 
 router = APIRouter(prefix="/seeds", tags=["seeds"])
@@ -163,6 +164,14 @@ async def delete_folder(folder_id: int, user: User = Depends(get_current_user), 
     return JSONResponse({"ok": True, "message": "文件夹已删除，种子已移至未分类"})
 
 
+# --------------------------------------------------------------- 本站启用 Tracker
+@router.get("/effective-trackers")
+async def get_site_effective_trackers(user: User = Depends(get_current_user), session: AsyncSession = Depends(get_db)) -> JSONResponse:
+    """返回本站当前启用/生效的 tracker 列表（去重），供种子编辑页一键导入。"""
+    trackers = await tracker_service.get_effective_trackers(session)
+    return JSONResponse({"ok": True, "count": len(trackers), "trackers": trackers})
+
+
 # --------------------------------------------------------------- 上传
 @router.post("/upload")
 async def upload_torrent(
@@ -180,7 +189,8 @@ async def upload_torrent(
         raise ApiError("不是合法的 .torrent 文件", status_code=400, field="file")
 
     group = await quota_service.get_group_for_user(session, user)
-    await quota_service.enforce_create(session, user, group, "torrent", amount=summary["size_bytes"])
+    # 存储配额按 .torrent 文件实际字节数计（与种子内容大小无关）
+    await quota_service.enforce_create(session, user, group, "torrent", amount=len(data))
 
     folders = await _ensure_folders(session, user.id)
     fid = folders["upload"].id
@@ -207,7 +217,7 @@ async def upload_torrent(
         torrent_path=str(wp),
     )
     session.add(t)
-    session.add(Record(user_id=user.id, record_type="torrent", title=display[:250], size_bytes=summary["size_bytes"]))
+    session.add(Record(user_id=user.id, record_type="torrent", title=display[:250], size_bytes=len(data)))
     await session.commit()
     return JSONResponse(
         {

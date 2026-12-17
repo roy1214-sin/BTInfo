@@ -8,8 +8,8 @@
     <div class="card">
       <h3>提交磁力链</h3>
       <div class="field">
-        <label>磁力链（必填，须以 magnet:? 开头）</label>
-        <input v-model="form.magnet_uri" placeholder="magnet:?xt=urn:btih:..." style="min-width:420px;" />
+        <label>磁力链或 infohash（magnet:? 开头，或 40 位 infohash / 32 位 base32）</label>
+        <input v-model="form.magnet_uri" placeholder="magnet:?xt=urn:btih:... 或 40 位 infohash" style="min-width:420px;" />
       </div>
       <div class="field">
         <label>标签（可选）</label>
@@ -106,7 +106,7 @@ function openDetail(t) { detail.value = t; detailOpen.value = true }
 
 async function retry(t) {
   const uri = (t.magnet_uri || '').trim()
-  if (!uri.startsWith('magnet:?')) { notify('该任务缺少可用磁力链，无法重试', 'err'); return }
+  if (!validMagnetInput(uri)) { notify('该任务缺少可用磁力链，无法重试', 'err'); return }
   try {
     await api.post('/magnet/tasks', { magnet_uri: uri, label: t.label || '' })
     notify('已重新提交任务')
@@ -124,6 +124,13 @@ async function copyMagnet(t) {
 function notify(t, type = 'ok') { msg.value = t; msgType.value = type }
 function statusClass(s) { return s === 'completed' ? 'ok' : (s === 'failed' ? 'off' : 'warn') }
 function fmtTime(s) { return s ? s.replace('T', ' ').slice(0, 19) : '-' }
+function validMagnetInput(v) {
+  const s = (v || '').trim()
+  if (s.startsWith('magnet:?')) return true
+  if (/^[0-9a-fA-F]{40}$/.test(s)) return true
+  if (/^[A-Za-z2-7]{32}$/.test(s)) return true
+  return false
+}
 
 async function load() {
   try {
@@ -147,7 +154,7 @@ function schedule() {
 
 async function submit() {
   const uri = form.magnet_uri.trim()
-  if (!uri.startsWith('magnet:?')) { notify('磁力链必须以 magnet:? 开头', 'err'); return }
+  if (!validMagnetInput(uri)) { notify('请输入磁力链（magnet:? 开头）或 40 位 infohash / 32 位 base32', 'err'); return }
   submitting.value = true
   try {
     await api.post('/magnet/tasks', { magnet_uri: uri, label: form.label.trim() })

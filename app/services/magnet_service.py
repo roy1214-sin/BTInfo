@@ -15,13 +15,13 @@ import time
 import warnings
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Optional, Set
+from typing import List, Optional, Set
 
 import libtorrent as lt
 
 from ..db import database
 from ..models import MagnetTask
-from . import dht_service, settings_service
+from . import dht_service, settings_service, tracker_service
 
 log = logging.getLogger("btinfo.magnet")
 
@@ -89,6 +89,23 @@ async def _fail(task_id: int, message: str) -> None:
     log.warning("magnet task %s failed: %s", task_id, message)
 
 
+def embed_trackers(data: bytes, effective: List[str]) -> bytes:
+    """把生效 tracker（去重）写入 .torrent 的 announce / announce-list。
+
+    生效集合为空时原样返回。这样磁力链转换生成的种子立即带上当前启用来源的 tracker。
+    """
+    uniq = [u for i, u in enumerate(effective) if u and u not in effective[:i]]
+    if not uniq:
+        return data
+    dec = lt.bdecode(data)
+    dec.pop(b"announce", None)
+    dec.pop(b"announce-list", None)
+    dec[b"announce"] = uniq[0].encode("utf-8")
+    if len(uniq) > 1:
+        dec[b"announce-list"] = [[u.encode("utf-8")] for u in uniq]
+    return lt.bencode(dec)
+
+
 async def run_conversion(task_id: int) -> None:
     if database.sessionmaker is None:
         return
@@ -130,6 +147,15 @@ async def run_conversion(task_id: int) -> None:
         ti = handle.torrent_file()
         ct = lt.create_torrent(ti)
         data = lt.bencode(ct.generate())
+
+        # 生效立即作用于所有任务：把当前所有启用来源的 tracker（去重）写入 announce / announce-list
+        try:
+            async with database.sessionmaker() as s:
+                effective = await tracker_service.get_effective_trackers(s)
+        except Exception:  # noqa: BLE001
+            effective = []
+        data = embed_trackers(data, effective)
+
         infohash = str(ti.info_hash())
         name = ti.name() or f"task_{task_id}"
         path = TORRENTS_DIR / f"{task_id}_{infohash}.torrent"

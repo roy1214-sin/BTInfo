@@ -61,6 +61,7 @@
       <div class="row">
         <router-link to="/magnet"><button class="ghost">磁力链转种子</button></router-link>
         <router-link to="/torrents"><button class="ghost">种子库</button></router-link>
+        <router-link to="/seed-edit"><button class="ghost">种子编辑</button></router-link>
         <router-link to="/myrecords"><button class="ghost">我的记录</button></router-link>
         <router-link to="/comments"><button class="ghost">评论查看</button></router-link>
         <router-link to="/admin/self"><button class="ghost">我的账号</button></router-link>

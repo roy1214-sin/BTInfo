@@ -15,6 +15,7 @@ const routes = [
       { path: 'magnet', component: () => import('./views/MagnetView.vue'), meta: { auth: true } },
       { path: 'torrents', component: () => import('./views/SeedsView.vue'), meta: { auth: true } },
       { path: 'torrents/:id', component: () => import('./views/TorrentDetailView.vue'), meta: { auth: true } },
+      { path: 'seed-edit', component: () => import('./views/SeedEditView.vue'), meta: { auth: true } },
       { path: 'myrecords', component: () => import('./views/RecordsView.vue'), meta: { auth: true } },
       { path: 'comments', component: () => import('./views/CommentsView.vue'), meta: { auth: true } }
     ]
