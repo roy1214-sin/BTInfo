@@ -46,7 +46,10 @@
             <td class="muted">{{ fmtTime(t.created_at) }}</td>
             <td>
               <button v-if="t.status === 'completed' && t.torrent_available" class="small" @click="download(t)">下载</button>
+              <button v-if="t.status === 'failed'" class="small" @click="retry(t)">重试</button>
               <button class="small ghost" @click="editLabel(t)">改标签</button>
+              <button class="small ghost" @click="copyMagnet(t)">复制 magnet</button>
+              <button class="small ghost" @click="openDetail(t)">详情</button>
               <div v-if="t.error_message" class="muted" style="font-size:12px;margin-top:4px;">{{ t.error_message }}</div>
             </td>
           </tr>
@@ -54,6 +57,26 @@
       </table>
       <p v-else-if="tasks.length" class="muted">无匹配任务</p>
       <p v-else class="muted">暂无任务</p>
+    </div>
+
+    <div v-if="detailOpen && detail" class="modal-mask" @click.self="detailOpen = false">
+      <div class="modal" style="width:min(560px,94vw);">
+        <h3>任务详情 #{{ detail.id }}</h3>
+        <table>
+          <tbody>
+            <tr><th style="width:120px;">状态</th><td><span class="tag" :class="statusClass(detail.status)">{{ detail.status_label }}</span></td></tr>
+            <tr><th>超时（秒）</th><td>{{ detail.timeout_seconds ?? '-' }}</td></tr>
+            <tr><th>错误信息</th><td style="word-break:break-all;">{{ detail.error_message || '-' }}</td></tr>
+            <tr><th>Info Hash</th><td><code style="font-size:12px;word-break:break-all;">{{ detail.info_hash || '-' }}</code></td></tr>
+            <tr><th>创建时间</th><td class="muted">{{ fmtTime(detail.created_at) }}</td></tr>
+            <tr><th>完成时间</th><td class="muted">{{ fmtTime(detail.completed_at) }}</td></tr>
+            <tr><th>磁力链</th><td style="word-break:break-all;font-size:12px;">{{ detail.magnet_uri || '-' }}</td></tr>
+          </tbody>
+        </table>
+        <div class="row" style="justify-content:flex-end;margin-top:16px;">
+          <button class="ghost" @click="detailOpen = false">关闭</button>
+        </div>
+      </div>
     </div>
   </div>
 </template>
@@ -76,6 +99,27 @@ const polling = ref(false)
 const msg = ref('')
 const msgType = ref('ok')
 let timer = null
+
+const detail = ref(null)
+const detailOpen = ref(false)
+function openDetail(t) { detail.value = t; detailOpen.value = true }
+
+async function retry(t) {
+  const uri = (t.magnet_uri || '').trim()
+  if (!uri.startsWith('magnet:?')) { notify('该任务缺少可用磁力链，无法重试', 'err'); return }
+  try {
+    await api.post('/magnet/tasks', { magnet_uri: uri, label: t.label || '' })
+    notify('已重新提交任务')
+    await load()
+  } catch (e) { notify(e.message, 'err') }
+}
+
+async function copyMagnet(t) {
+  const uri = t.magnet_uri || ''
+  if (!uri) { notify('无磁力链可复制', 'err'); return }
+  try { await navigator.clipboard.writeText(uri); notify('已复制 magnet') }
+  catch (e) { notify('复制失败：' + e.message, 'err') }
+}
 
 function notify(t, type = 'ok') { msg.value = t; msgType.value = type }
 function statusClass(s) { return s === 'completed' ? 'ok' : (s === 'failed' ? 'off' : 'warn') }

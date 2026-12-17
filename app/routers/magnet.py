@@ -31,6 +31,7 @@ def _task_public(t: MagnetTask) -> dict:
         "status": t.status,
         "status_label": STATUS_LABEL.get(t.status, t.status),
         "label": t.label,
+        "magnet_uri": t.magnet_uri,
         "file_name": t.file_name,
         "info_hash": t.info_hash,
         "error_message": t.error_message,

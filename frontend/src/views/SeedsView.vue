@@ -53,12 +53,29 @@
         </div>
         <button :disabled="!uploadFile || uploading" @click="upload">上传</button>
       </div>
+      <div
+        class="row"
+        style="justify-content:center;align-items:center;border:2px dashed var(--border);border-radius:10px;padding:18px;margin-top:8px;cursor:pointer;"
+        :style="dragActive ? 'border-color:var(--primary);background:rgba(37,99,235,.08);' : ''"
+        @dragover.prevent="dragActive = true"
+        @dragleave.prevent="dragActive = false"
+        @drop.prevent="onDrop"
+      >
+        <span class="muted" style="font-size:13px;">
+          {{ uploadFile ? ('已选择：' + uploadFile.name) : '拖拽 .torrent 文件到此处自动填入' }}
+        </span>
+      </div>
     </div>
 
     <div class="card">
       <div class="row" style="justify-content:space-between;align-items:center;">
         <h3 style="margin:0;">种子列表（{{ filteredTorrents.length }}）</h3>
-        <button class="ghost small" @click="loadTorrents">刷新</button>
+        <div class="row" style="align-items:center;">
+          <button v-if="selectedIds.length" class="small danger" @click="batchDelete" :disabled="batchBusy">
+            批量删除（{{ selectedIds.length }}）
+          </button>
+          <button class="ghost small" @click="loadTorrents">刷新</button>
+        </div>
       </div>
       <div class="row" style="margin-bottom:10px;align-items:flex-end;">
         <div class="field" style="flex:1;min-width:220px;">
@@ -76,11 +93,17 @@
       </div>
       <table v-if="pagedTorrents.length">
         <thead>
-          <tr><th>名称</th><th>Info Hash</th><th>大小</th><th>更新时间</th><th>操作</th></tr>
+          <tr>
+            <th style="width:30px;"><input type="checkbox" :checked="allSelected" :disabled="!pagedTorrents.length" @change="toggleAll" /></th>
+            <th>名称</th><th>Info Hash</th><th>大小</th><th>更新时间</th><th>操作</th>
+          </tr>
         </thead>
         <tbody>
           <tr v-for="t in pagedTorrents" :key="t.id">
-            <td style="max-width:260px;word-break:break-all;">{{ t.display_name }}</td>
+            <td><input type="checkbox" :checked="selectedIds.includes(t.id)" @change="toggleOne(t.id)" /></td>
+            <td style="max-width:260px;word-break:break-all;">
+              <router-link :to="'/torrents/' + t.id">{{ t.display_name }}</router-link>
+            </td>
             <td><code style="font-size:12px;">{{ t.info_hash || '-' }}</code></td>
             <td>{{ fmtSize(t.size_bytes) }}</td>
             <td class="muted">{{ fmtTime(t.updated_at) }}</td>
@@ -226,6 +249,9 @@ const newFolder = ref('')
 const uploadFile = ref(null)
 const uploadFolder = ref('')
 const uploading = ref(false)
+const dragActive = ref(false)
+const selectedIds = ref([])
+const batchBusy = ref(false)
 
 const keyword = ref('')
 const sortBy = ref('updated')
@@ -280,6 +306,39 @@ const pagedTorrents = computed(() => {
 watch([keyword, sortBy], () => { page.value = 1 })
 watch(totalPages, (tp) => { if (page.value > tp) page.value = tp })
 
+const allSelected = computed(() => pagedTorrents.value.length > 0 && pagedTorrents.value.every((t) => selectedIds.value.includes(t.id)))
+function toggleAll() {
+  if (allSelected.value) {
+    const ids = pagedTorrents.value.map((t) => t.id)
+    selectedIds.value = selectedIds.value.filter((x) => !ids.includes(x))
+  } else {
+    const set = new Set(selectedIds.value)
+    pagedTorrents.value.forEach((t) => set.add(t.id))
+    selectedIds.value = Array.from(set)
+  }
+}
+function toggleOne(id) {
+  const i = selectedIds.value.indexOf(id)
+  if (i >= 0) selectedIds.value.splice(i, 1)
+  else selectedIds.value.push(id)
+}
+async function batchDelete() {
+  const ids = [...selectedIds.value]
+  if (!ids.length) return
+  if (!confirm('确定批量删除选中的 ' + ids.length + ' 个种子？')) return
+  batchBusy.value = true
+  let ok = 0
+  const failed = []
+  for (const id of ids) {
+    try { await api.del('/seeds/' + id); ok++ } catch (e) { failed.push('#' + id + '：' + e.message) }
+  }
+  batchBusy.value = false
+  selectedIds.value = []
+  await loadTorrents()
+  if (failed.length) notify('成功删除 ' + ok + ' 个，失败 ' + failed.length + ' 个（' + failed.join('；') + '）', 'err')
+  else notify('已删除 ' + ok + ' 个种子')
+}
+
 async function loadFolders() {
   try {
     const d = await api.get('/seeds/folders')
@@ -293,6 +352,7 @@ async function loadTorrents() {
     const d = await api.get('/seeds' + q)
     torrents.value = d.torrents || []
     page.value = 1
+    selectedIds.value = []
   } catch (e) { notify(e.message, 'err') }
 }
 
@@ -332,6 +392,14 @@ async function deleteFolder(f) {
 
 function onFileChange(ev) {
   uploadFile.value = ev.target.files && ev.target.files[0] ? ev.target.files[0] : null
+}
+
+function onDrop(ev) {
+  dragActive.value = false
+  const f = ev.dataTransfer && ev.dataTransfer.files && ev.dataTransfer.files[0]
+  if (!f) return
+  if (!f.name.toLowerCase().endsWith('.torrent')) { notify('仅支持 .torrent 文件', 'err'); return }
+  uploadFile.value = f
 }
 
 async function upload() {

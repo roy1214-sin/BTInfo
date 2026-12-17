@@ -6,6 +6,28 @@
     <div v-if="msg" class="notice" :class="msgType">{{ msg }}</div>
 
     <div class="card">
+      <h3>统计</h3>
+      <div class="grid2" style="grid-template-columns:repeat(4,1fr);">
+        <div>
+          <div class="muted" style="font-size:12px;">种子</div>
+          <div style="font-size:22px;font-weight:700;">{{ typeCounts.torrent }}</div>
+        </div>
+        <div>
+          <div class="muted" style="font-size:12px;">磁力链</div>
+          <div style="font-size:22px;font-weight:700;">{{ typeCounts.magnet }}</div>
+        </div>
+        <div>
+          <div class="muted" style="font-size:12px;">评论查看</div>
+          <div style="font-size:22px;font-weight:700;">{{ typeCounts.comment_view }}</div>
+        </div>
+        <div>
+          <div class="muted" style="font-size:12px;">下载</div>
+          <div style="font-size:22px;font-weight:700;">{{ typeCounts.download }}</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
       <div class="row" style="justify-content:space-between;align-items:center;">
         <h3 style="margin:0;">记录列表（{{ filteredRecords.length }}）</h3>
         <div class="row" style="align-items:center;">
@@ -46,6 +68,14 @@ import { api } from '../api'
 
 const records = ref([])
 const typeFilter = ref('all')
+const typeCounts = computed(() => {
+  const c = { torrent: 0, magnet: 0, comment_view: 0, download: 0 }
+  for (const r of records.value) {
+    if (c[r.record_type] === undefined) c[r.record_type] = 0
+    c[r.record_type]++
+  }
+  return c
+})
 const filteredRecords = computed(() => {
   if (typeFilter.value === 'all') return records.value
   return records.value.filter((r) => r.record_type === typeFilter.value)
