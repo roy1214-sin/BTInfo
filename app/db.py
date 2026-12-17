@@ -65,6 +65,11 @@ def make_engine(mysql: dict) -> AsyncEngine:
         max_overflow=MAX_OVERFLOW,
         pool_recycle=POOL_RECYCLE,
         pool_pre_ping=POOL_PRE_PING,
+        # MySQL 8 默认 caching_sha2_password：非 TLS 连接下 asyncmy 需要允许获取服务端
+        # 公钥，否则报 2061（Public key retrieval is not allowed over an insecure connection）。
+        # 加上此项后，即便 MySQL 重装/账号回到 caching_sha2_password 也能正常认证，
+        # 不依赖把账号改成 mysql_native_password。
+        connect_args={"allow_public_key_retrieval": True},
         echo=False,
     )
 
