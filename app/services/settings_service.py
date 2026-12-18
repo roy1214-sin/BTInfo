@@ -25,6 +25,13 @@ COMMENT_VIEW_DEFAULT_POLICY = "comment_view_default_policy"
 
 # 子任务③：磁力链转换 / Tracker / DHT
 MAGNET_FETCH_TIMEOUT = "magnet_fetch_timeout"
+
+# 磁力链转换 · 网络高级选项（全部默认关闭/0，关闭时行为与历史一致）
+MAGNET_FORCE_TCP = "magnet_force_tcp"
+MAGNET_PROTOCOL_ENCRYPTION = "magnet_protocol_encryption"
+MAGNET_AUTO_RETRY = "magnet_auto_retry"
+MAGNET_RETRY_COUNT = "magnet_retry_count"
+MAGNET_ADAPTIVE_TIMEOUT = "magnet_adaptive_timeout"
 TRACKER_SOURCE_URL = "tracker_source_url"
 TRACKER_PARSE_FORMAT = "tracker_parse_format"
 TRACKER_REFRESH_INTERVAL = "tracker_refresh_interval"
@@ -56,6 +63,11 @@ DEFAULTS: dict[str, Any] = {
     INVITE_MAX_PER_GROUP: 0,
     COMMENT_VIEW_DEFAULT_POLICY: "on_success",
     MAGNET_FETCH_TIMEOUT: 120,
+    MAGNET_FORCE_TCP: False,
+    MAGNET_PROTOCOL_ENCRYPTION: False,
+    MAGNET_AUTO_RETRY: False,
+    MAGNET_RETRY_COUNT: 2,
+    MAGNET_ADAPTIVE_TIMEOUT: False,
     TRACKER_SOURCE_URL: "",
     TRACKER_PARSE_FORMAT: "lines",
     TRACKER_REFRESH_INTERVAL: 86400,
@@ -101,3 +113,20 @@ async def get_registration_mode(session: AsyncSession) -> str:
 async def get_comment_view_default_policy(session: AsyncSession) -> str:
     policy = await get_setting(session, COMMENT_VIEW_DEFAULT_POLICY)
     return policy if policy in ("on_success", "always") else "on_success"
+
+
+async def get_magnet_network_settings(session: AsyncSession) -> dict:
+    """读取磁力转种「网络高级选项」，缺省时全部为关闭/0/保持现状。"""
+    try:
+        retry_count = int(await get_setting(session, MAGNET_RETRY_COUNT) or 0)
+    except (TypeError, ValueError):
+        retry_count = 2
+    if retry_count < 0:
+        retry_count = 0
+    return {
+        "force_tcp": bool(await get_setting(session, MAGNET_FORCE_TCP)),
+        "protocol_encryption": bool(await get_setting(session, MAGNET_PROTOCOL_ENCRYPTION)),
+        "auto_retry": bool(await get_setting(session, MAGNET_AUTO_RETRY)),
+        "retry_count": retry_count,
+        "adaptive_timeout": bool(await get_setting(session, MAGNET_ADAPTIVE_TIMEOUT)),
+    }

@@ -128,6 +128,19 @@
         <button @click="saveMagnet">保存</button>
       </div>
     </div>
+
+    <div class="card">
+      <h3>磁力转种 · 网络高级选项</h3>
+      <p class="muted" style="font-size:12px;">全部默认关闭；关闭时转换行为与历史完全一致。按部署网络情况按需开启。</p>
+      <div class="row">
+        <label class="tag"><input type="checkbox" v-model="netw.force_tcp" style="width:auto;margin-right:6px;" />强制 TCP（UDP 被封时开启）</label>
+        <label class="tag"><input type="checkbox" v-model="netw.protocol_encryption" style="width:auto;margin-right:6px;" />协议加密 MSE/PE（加密 peer 连接，绕 DPI/限速）</label>
+        <label class="tag"><input type="checkbox" v-model="netw.auto_retry" style="width:auto;margin-right:6px;" />失败自动重试</label>
+        <div class="field"><label>重试次数</label><input type="number" min="0" v-model.number="netw.retry_count" /></div>
+        <label class="tag"><input type="checkbox" v-model="netw.adaptive_timeout" style="width:auto;margin-right:6px;" />超时自适应</label>
+        <button @click="saveNetwork">保存网络选项</button>
+      </div>
+    </div>
   </div>
 </template>
 
@@ -148,6 +161,7 @@ const importing = ref(false)
 const dhtGroups = ref([])
 const dhtValues = reactive({})
 const magnet = reactive({ timeout_seconds: 120 })
+const netw = reactive({ force_tcp: false, protocol_encryption: false, auto_retry: false, retry_count: 2, adaptive_timeout: false })
 const testResult = ref(null)
 const msg = ref('')
 const msgType = ref('ok')
@@ -169,6 +183,7 @@ async function load() {
     dhtGroups.value = dht.groups
     for (const g of dht.groups) for (const f of g.fields) dhtValues[f.name] = f.value
     magnet.timeout_seconds = (await api.get('/admin/magnet-settings')).settings.timeout_seconds
+    Object.assign(netw, (await api.get('/admin/magnet-network-settings')).settings)
   } catch (e) { notify(e.message, 'err') }
 }
 
@@ -299,6 +314,19 @@ async function saveDht() {
 async function saveMagnet() {
   try { await api.put('/admin/magnet-settings', { timeout_seconds: Number(magnet.timeout_seconds) || 120 }); notify('磁力链超时已保存') }
   catch (e) { notify(e.message, 'err') }
+}
+async function saveNetwork() {
+  try {
+    const r = await api.put('/admin/magnet-network-settings', {
+      force_tcp: !!netw.force_tcp,
+      protocol_encryption: !!netw.protocol_encryption,
+      auto_retry: !!netw.auto_retry,
+      retry_count: Number(netw.retry_count) || 0,
+      adaptive_timeout: !!netw.adaptive_timeout
+    })
+    if (r.settings) Object.assign(netw, r.settings)
+    notify('网络高级选项已保存')
+  } catch (e) { notify(e.message, 'err') }
 }
 onMounted(load)
 </script>

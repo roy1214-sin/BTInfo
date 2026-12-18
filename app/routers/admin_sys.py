@@ -39,6 +39,51 @@ async def update_magnet_settings(payload: dict = Body(default_factory=dict), ses
     return JSONResponse({"ok": True, "message": "磁力链超时已更新", "settings": {"timeout_seconds": timeout}})
 
 
+# --------------------------------------------------------------- 磁力转种 · 网络高级选项
+@router.get("/magnet-network-settings")
+async def get_magnet_network_settings(session: AsyncSession = Depends(get_db), admin: User = Depends(get_current_admin)) -> JSONResponse:
+    net = await settings_service.get_magnet_network_settings(session)
+    return JSONResponse({"ok": True, "settings": net})
+
+
+@router.put("/magnet-network-settings")
+async def update_magnet_network_settings(payload: dict = Body(default_factory=dict), session: AsyncSession = Depends(get_db), admin: User = Depends(get_current_admin)) -> JSONResponse:
+    bool_fields = {
+        "force_tcp": settings_service.MAGNET_FORCE_TCP,
+        "protocol_encryption": settings_service.MAGNET_PROTOCOL_ENCRYPTION,
+        "auto_retry": settings_service.MAGNET_AUTO_RETRY,
+        "adaptive_timeout": settings_service.MAGNET_ADAPTIVE_TIMEOUT,
+    }
+    for api_key, skey in bool_fields.items():
+        if api_key in payload:
+            raw = payload[api_key]
+            if isinstance(raw, str):
+                raw = raw.strip().lower() in ("1", "true", "yes", "on")
+            await settings_service.set_setting(session, skey, bool(raw))
+    if "retry_count" in payload:
+        try:
+            retry_count = int(payload["retry_count"])
+        except (TypeError, ValueError):
+            raise ApiError("retry_count 需为整数", status_code=400, field="retry_count")
+        if retry_count < 0:
+            raise ApiError("retry_count 不能为负数", status_code=400, field="retry_count")
+        await settings_service.set_setting(session, settings_service.MAGNET_RETRY_COUNT, retry_count)
+    audit_service.add_log(session, admin, "update_magnet_network_settings", "settings", "magnet_network", str(payload))
+    await session.commit()
+
+    net = await settings_service.get_magnet_network_settings(session)
+    # 热应用到已存在的转换会话（若已创建），未创建的会话在下次转换时读取最新设置
+    try:
+        from ..services import magnet_service
+
+        ses = magnet_service.peek_conversion_session()
+        if ses is not None:
+            magnet_service.apply_network_settings(ses, net)
+    except Exception:  # noqa: BLE001
+        pass
+    return JSONResponse({"ok": True, "message": "网络高级选项已更新", "settings": net})
+
+
 # --------------------------------------------------------------- Tracker 配置
 @router.get("/tracker-config")
 async def get_tracker_config(session: AsyncSession = Depends(get_db), admin: User = Depends(get_current_admin)) -> JSONResponse:
