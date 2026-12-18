@@ -250,15 +250,44 @@ async def get_torrent(torrent_id: int, user: User = Depends(get_current_user), s
 
 
 @router.patch("/{torrent_id}")
-async def rename_torrent(torrent_id: int, payload: dict = Body(default_factory=dict), user: User = Depends(get_current_user), session: AsyncSession = Depends(get_db)) -> JSONResponse:
+async def update_torrent(torrent_id: int, payload: dict = Body(default_factory=dict), user: User = Depends(get_current_user), session: AsyncSession = Depends(get_db)) -> JSONResponse:
+    """更新种子显示名和/或所属文件夹。
+
+    支持字段：
+    - display_name: 重命名（非空）
+    - folder_id: 移动到目标文件夹；传 null 表示未分类，校验文件夹属于当前用户
+    """
     t = await _get_torrent(session, user, torrent_id)
-    name = str(payload.get("display_name") or "").strip()
-    if not name:
-        raise ApiError("种子显示名不能为空", status_code=400, field="display_name")
-    t.display_name = name
+    changed = False
+
+    if "display_name" in payload:
+        name = str(payload.get("display_name") or "").strip()
+        if not name:
+            raise ApiError("种子显示名不能为空", status_code=400, field="display_name")
+        t.display_name = name
+        changed = True
+
+    if "folder_id" in payload:
+        raw = payload.get("folder_id")
+        if raw is None or raw == "":
+            t.folder_id = None
+        else:
+            try:
+                fid = int(raw)
+            except (TypeError, ValueError):
+                raise ApiError("目标文件夹无效", status_code=400, field="folder_id")
+            f = await session.get(TorrentFolder, fid)
+            if f is None or f.user_id != user.id:
+                raise NotFoundError("目标文件夹不存在")
+            t.folder_id = fid
+        changed = True
+
+    if not changed:
+        raise ApiError("没有需要更新的字段", status_code=400)
+
     t.updated_at = _now()
     await session.commit()
-    return JSONResponse({"ok": True, "message": "种子已重命名", "torrent": _torrent_public(t)})
+    return JSONResponse({"ok": True, "message": "种子已更新", "torrent": _torrent_public(t)})
 
 
 @router.delete("/{torrent_id}")
