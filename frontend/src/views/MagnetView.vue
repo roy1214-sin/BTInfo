@@ -15,6 +15,11 @@
         <label>标签（可选）</label>
         <input v-model="form.label" placeholder="给任务起个名字" />
       </div>
+      <div class="field">
+        <label>自定义 Tracker（可选，用于获取元数据）</label>
+        <textarea v-model="form.trackersText" rows="3" placeholder="每行一个 tracker URL，如 udp://tracker.example.com:6969/announce" style="width:100%;box-sizing:border-box;"></textarea>
+        <p class="muted" style="font-size:12px;margin-top:4px;">自定义 tracker 仅用于辅助获取元数据，不影响最终种子按站点规则生成的 Tracker。</p>
+      </div>
       <button :disabled="submitting" @click="submit">提交任务</button>
     </div>
 
@@ -93,7 +98,7 @@ const filteredTasks = computed(() => {
   if (f === 'converting') return tasks.value.filter((t) => t.status === 'pending' || t.status === 'fetching')
   return tasks.value.filter((t) => t.status === f)
 })
-const form = reactive({ magnet_uri: '', label: '' })
+const form = reactive({ magnet_uri: '', label: '', trackersText: '' })
 const submitting = ref(false)
 const polling = ref(false)
 const msg = ref('')
@@ -122,6 +127,9 @@ async function copyMagnet(t) {
 }
 
 function notify(t, type = 'ok') { msg.value = t; msgType.value = type }
+function parseTrackers(text) {
+  return (text || '').split('\n').map((x) => x.trim()).filter(Boolean)
+}
 function statusClass(s) { return s === 'completed' ? 'ok' : (s === 'failed' ? 'off' : 'warn') }
 function fmtTime(s) { return s ? s.replace('T', ' ').slice(0, 19) : '-' }
 function validMagnetInput(v) {
@@ -157,10 +165,11 @@ async function submit() {
   if (!validMagnetInput(uri)) { notify('请输入磁力链（magnet:? 开头）或 40 位 infohash / 32 位 base32', 'err'); return }
   submitting.value = true
   try {
-    await api.post('/magnet/tasks', { magnet_uri: uri, label: form.label.trim() })
+    await api.post('/magnet/tasks', { magnet_uri: uri, label: form.label.trim(), trackers: parseTrackers(form.trackersText) })
     notify('任务已提交')
     form.magnet_uri = ''
     form.label = ''
+    form.trackersText = ''
     await load()
   } catch (e) { notify(e.message, 'err') } finally { submitting.value = false }
 }

@@ -66,6 +66,22 @@ def normalize_magnet(value: str) -> str:
     return ""
 
 
+def _normalize_trackers(raw) -> list:
+    """去重并过滤自定义 tracker：仅保留 http/https/udp 开头的合法项。"""
+    if not isinstance(raw, list):
+        return []
+    out = []
+    seen = set()
+    for item in raw:
+        u = str(item or "").strip()
+        if not u or not u.lower().startswith(("http://", "https://", "udp://")):
+            continue
+        if u not in seen:
+            seen.add(u)
+            out.append(u)
+    return out
+
+
 @router.post("/tasks")
 async def submit_task(payload: dict = Body(default_factory=dict), user: User = Depends(get_current_user), session: AsyncSession = Depends(get_db)) -> JSONResponse:
     raw = str(payload.get("magnet_uri") or "").strip()
@@ -76,6 +92,7 @@ async def submit_task(payload: dict = Body(default_factory=dict), user: User = D
             status_code=400,
             field="magnet_uri",
         )
+    custom_trackers = _normalize_trackers(payload.get("trackers"))
 
     # 条目配额闸门（失败也扣，故在提交时即扣减并落一条 magnet 记录）
     group = await quota_service.get_group_for_user(session, user)
@@ -99,7 +116,7 @@ async def submit_task(payload: dict = Body(default_factory=dict), user: User = D
     await session.commit()
     task_id = task.id
 
-    magnet_service.spawn_conversion(task_id)
+    magnet_service.spawn_conversion(task_id, custom_trackers)
     return JSONResponse({"ok": True, "message": "任务已提交", "task_id": task_id, "status": "pending"})
 
 
@@ -153,3 +170,140 @@ async def update_label(task_id: int, payload: dict = Body(default_factory=dict),
         task.label = label
         await session.commit()
     return JSONResponse({"ok": True, "message": "标签已更新", "task": _task_public(task)})
+
+
+# --------------------------------------------------------------- 导出磁力链 / 磁力链库
+@router.post("/export")
+async def export_magnet(payload: dict = Body(default_factory=dict), user: User = Depends(get_current_user), session: AsyncSession = Depends(get_db)) -> JSONResponse:
+    """导出的纯磁力链落库：占用 1 条磁力配额并写入我的记录/磁力链库。
+
+    记录 title 保存磁力链本身，便于磁力链库直接展示与复制；配额不足抛 QuotaError（403 剩余配额不足）。
+    """
+    magnet = str(payload.get("magnet") or "").strip()
+    if not magnet:
+        raise ApiError("缺少磁力链", status_code=400, field="magnet")
+    title = str(payload.get("title") or "").strip()
+
+    group = await quota_service.get_group_for_user(session, user)
+    await quota_service.enforce_create(session, user, group, "magnet", amount=1)
+
+    record = Record(
+        user_id=user.id,
+        record_type="magnet",
+        title=(magnet or title)[:250],
+        size_bytes=0,
+    )
+    session.add(record)
+    await session.commit()
+    return JSONResponse({"ok": True, "record_id": record.id, "message": "已记录到磁力链库"})
+
+
+@router.get("/library")
+async def magnet_library(user: User = Depends(get_current_user), session: AsyncSession = Depends(get_db)) -> JSONResponse:
+    """当前用户磁力链条目汇总：磁力转种子任务 + 导出的纯磁力链记录，并返回磁力配额。"""
+    group = await quota_service.get_group_for_user(session, user)
+    mag_limit = quota_service.resolve_quota_value(user, group, "magnet_limit")
+    mag_used = await quota_service.compute_usage(session, user.id, "magnet_limit")
+
+    tasks = (
+        await session.execute(
+            select(MagnetTask)
+            .where(MagnetTask.user_id == user.id)
+            .order_by(MagnetTask.id.desc())
+        )
+    ).scalars().all()
+    task_titles = {(t.magnet_uri or "")[:250] for t in tasks}
+
+    items = []
+    for t in tasks:
+        items.append(
+            {
+                "kind": "task",
+                "id": t.id,
+                "label": t.label or _magnet_name(t.magnet_uri),
+                "magnet_uri": t.magnet_uri,
+                "status": t.status,
+                "status_label": STATUS_LABEL.get(t.status, t.status),
+                "download_url": f"/magnet/tasks/{t.id}/download" if t.status == "completed" else None,
+                "created_at": t.created_at.isoformat() if t.created_at else None,
+            }
+        )
+
+    # 导出的纯磁力链记录：type=magnet 且没有对应转换任务（title 即磁力链）
+    records = (
+        await session.execute(
+            select(Record)
+            .where(Record.user_id == user.id, Record.record_type == "magnet")
+            .order_by(Record.id.desc())
+        )
+    ).scalars().all()
+    for r in records:
+        if r.title in task_titles:
+            continue
+        items.append(
+            {
+                "kind": "record",
+                "id": r.id,
+                "label": r.title,
+                "magnet_uri": r.title,
+                "status": "exported",
+                "status_label": "已导出",
+                "download_url": None,
+                "created_at": r.created_at.isoformat() if r.created_at else None,
+            }
+        )
+
+    items.sort(key=lambda x: x.get("created_at") or "", reverse=True)
+    return JSONResponse(
+        {
+            "ok": True,
+            "items": items,
+            "count": len(items),
+            "mag_used": mag_used,
+            "mag_limit": mag_limit,
+        }
+    )
+
+
+@router.delete("/library/{kind}/{item_id}")
+async def delete_library_item(kind: str, item_id: int, user: User = Depends(get_current_user), session: AsyncSession = Depends(get_db)) -> JSONResponse:
+    """删除磁力链库条目并同步释放磁力配额。
+
+    kind=task：删转换任务，并删除其提交时落下的 magnet 记录；kind=record：删导出的纯磁力链记录。
+    """
+    if kind == "task":
+        task = await session.get(MagnetTask, item_id)
+        if task is None or task.user_id != user.id:
+            raise NotFoundError("任务不存在")
+        magnet = task.magnet_uri or ""
+        rec = (
+            await session.execute(
+                select(Record)
+                .where(
+                    Record.user_id == user.id,
+                    Record.record_type == "magnet",
+                    Record.title == magnet[:250],
+                )
+                .order_by(Record.id.asc())
+            )
+        ).scalars().first()
+        if rec is not None:
+            await session.delete(rec)
+        if task.torrent_path:
+            try:
+                Path(task.torrent_path).unlink(missing_ok=True)
+            except OSError:
+                pass
+        await session.delete(task)
+        await session.commit()
+        return JSONResponse({"ok": True, "message": "任务已删除", "freed": 1 if rec is not None else 0})
+
+    if kind == "record":
+        rec = await session.get(Record, item_id)
+        if rec is None or rec.record_type != "magnet" or rec.user_id != user.id:
+            raise NotFoundError("记录不存在")
+        await session.delete(rec)
+        await session.commit()
+        return JSONResponse({"ok": True, "message": "已删除", "freed": 1})
+
+    raise ApiError("未知的条目类型", status_code=400, field="kind")

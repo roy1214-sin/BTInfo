@@ -18,6 +18,8 @@
           </select>
         </div>
         <button class="ghost" @click="loadList">刷新列表</button>
+        <button class="ghost" @click="pickUpload" :disabled="uploading">{{ uploading ? '上传中…' : '上传 .torrent' }}</button>
+        <input ref="uploadInput" type="file" accept=".torrent" style="display:none" @change="onUpload" />
       </div>
       <p v-if="!torrents.length" class="muted">暂无种子，请先到种子库上传。</p>
     </div>
@@ -68,11 +70,39 @@
       </p>
 
       <div class="row" style="justify-content:space-between;align-items:center;margin-top:16px;">
-        <button class="ghost small" @click="doPreview" :disabled="busy">预览变更</button>
+        <div class="row">
+          <button class="ghost small" @click="doPreview" :disabled="busy">预览变更</button>
+          <button class="ghost small" @click="openExport" :disabled="busy">导出为磁力链</button>
+        </div>
         <div class="row">
           <button class="ghost" @click="loadTorrent" :disabled="busy">重置</button>
           <button class="ghost" @click="discardSave" :disabled="busy" title="舍弃 info 改动，仅保留 tracker 变更">一键舍弃 info 改动</button>
           <button @click="save" :disabled="busy">{{ busy ? '保存中…' : '保存' }}</button>
+        </div>
+      </div>
+    </div>
+
+    <div v-if="exportOpen" class="modal-mask" style="z-index:60" @click.self="exportOpen = false">
+      <div class="modal" style="width:min(600px,94vw);">
+        <h3>导出为磁力链</h3>
+        <p class="muted" style="font-size:12px;">请选择磁力链是否携带 tracker 信息：</p>
+        <div class="row" style="gap:8px;margin-bottom:12px;">
+          <button :class="['small', exportMode === 'with' ? '' : 'ghost']" @click="chooseExport('with')" :disabled="!trackerLines.length">
+            带 tracker（{{ trackerLines.length }} 条）
+          </button>
+          <button :class="['small', exportMode === 'without' ? '' : 'ghost']" @click="chooseExport('without')">不带 tracker</button>
+        </div>
+        <p v-if="!trackerLines.length" class="muted" style="font-size:12px;">该种子无 tracker，仅可导出不带 tracker 的磁力链。</p>
+        <div v-if="exportMagnet" class="field">
+          <label>生成的磁力链</label>
+          <textarea :value="exportMagnet" readonly rows="4" style="width:100%;box-sizing:border-box;word-break:break-all;" @focus="$event.target.select()"></textarea>
+          <div class="row" style="margin-top:8px;justify-content:flex-end;gap:8px;">
+            <button class="ghost" @click="exportOpen = false">关闭</button>
+            <button @click="copyExport">复制</button>
+          </div>
+        </div>
+        <div v-else class="row" style="justify-content:flex-end;">
+          <button class="ghost" @click="exportOpen = false">取消</button>
         </div>
       </div>
     </div>
@@ -106,9 +136,16 @@ const edit = ref(null)
 const preview = ref(null)
 const busy = ref(false)
 const importing = ref(false)
+const uploading = ref(false)
+const uploadInput = ref(null)
 const confirmOpen = ref(false)
 const confirmInfo = ref({ old: '', new: '' })
 const pendingPayload = ref(null)
+
+const exportOpen = ref(false)
+const exportMode = ref('')
+const exportMagnet = ref('')
+const recordedMagnet = ref('')
 
 const msg = ref('')
 const msgType = ref('ok')
@@ -156,6 +193,28 @@ async function loadTorrent() {
   } catch (e) { notify(e.message, 'err') }
 }
 
+function pickUpload() {
+  if (uploadInput.value) uploadInput.value.click()
+}
+async function onUpload(e) {
+  const f = e.target.files && e.target.files[0]
+  if (!f) return
+  uploading.value = true
+  try {
+    const fd = new FormData()
+    fd.append('file', f)
+    await api.upload('/seeds/upload', fd)
+    notify('上传成功，已加入种子库')
+    try { e.target.value = '' } catch (_) { /* ignore */ }
+    await refreshListOnly()
+  } catch (err) {
+    notify(err.message, 'err')
+    try { e.target.value = '' } catch (_) { /* ignore */ }
+  } finally {
+    uploading.value = false
+  }
+}
+
 function moveFile(i, dir) {
   const j = i + dir
   const arr = edit.value.files
@@ -189,6 +248,40 @@ async function importEffective() {
     preview.value = null
     notify(`已导入 ${added} 条本站启用 tracker（来源共 ${list.length} 条，已去重）`)
   } catch (e) { notify(e.message, 'err') } finally { importing.value = false }
+}
+
+function openExport() {
+  if (!edit.value) return
+  exportOpen.value = true
+  exportMode.value = ''
+  exportMagnet.value = ''
+  recordedMagnet.value = ''
+}
+async function chooseExport(mode) {
+  const hash = (edit.value.curInfoHash || '').toLowerCase()
+  if (!hash) { notify('缺少 infohash，无法生成磁力链', 'err'); return }
+  exportMode.value = mode
+  let s = 'magnet:?xt=urn:btih:' + hash
+  const dn = edit.value.displayName || edit.value.origName
+  if (dn) s += '&dn=' + encodeURIComponent(dn)
+  if (mode === 'with') {
+    for (const tr of trackerLines.value) s += '&tr=' + encodeURIComponent(tr)
+    if (!trackerLines.value.length) notify('该种子无 tracker，已生成不带 tracker 的磁力链', 'err')
+  }
+  exportMagnet.value = s
+  if (s && s !== recordedMagnet.value) {
+    try {
+      await api.post('/magnet/export', { title: dn || '', magnet: s })
+      recordedMagnet.value = s
+      notify('已记录到我的记录/磁力链库')
+    } catch (e) {
+      notify(e.message + '（磁力链已生成，可手动复制）', 'err')
+    }
+  }
+}
+async function copyExport() {
+  try { await navigator.clipboard.writeText(exportMagnet.value); notify('磁力链已复制') }
+  catch (e) { notify('复制失败：' + e.message, 'err') }
 }
 
 async function doPreview() {

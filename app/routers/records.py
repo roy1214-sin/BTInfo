@@ -20,7 +20,7 @@ from ..services import auth_service
 
 router = APIRouter(prefix="/records", tags=["records"])
 
-RECORD_TYPES = ("torrent", "magnet", "comment_view", "download")
+RECORD_TYPES = ("torrent", "magnet", "comment_view", "download", "seed_edit")
 
 
 def _rec(r: Record) -> dict:

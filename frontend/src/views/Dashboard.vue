@@ -60,6 +60,7 @@
       <h3>快捷入口</h3>
       <div class="row">
         <router-link to="/magnet"><button class="ghost">磁力链转种子</button></router-link>
+        <router-link to="/magnet-library"><button class="ghost">磁力链库</button></router-link>
         <router-link to="/torrents"><button class="ghost">种子库</button></router-link>
         <router-link to="/seed-edit"><button class="ghost">种子编辑</button></router-link>
         <router-link to="/myrecords"><button class="ghost">我的记录</button></router-link>
@@ -93,7 +94,7 @@ const popupOpen = ref(false)
 
 const overview = ref({ seeds: '-', magnet: '-', records: '-' })
 const recent = ref([])
-const TYPE_LABELS = { torrent: '种子', magnet: '磁力链', comment_view: '评论查看', download: '下载' }
+const TYPE_LABELS = { torrent: '种子', magnet: '磁力链', comment_view: '评论查看', download: '下载', seed_edit: '编辑种子' }
 function typeLabel(t) { return TYPE_LABELS[t] || t }
 function fmtTime(s) { return s ? s.replace('T', ' ').slice(0, 19) : '-' }
 

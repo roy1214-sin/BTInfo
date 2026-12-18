@@ -37,6 +37,7 @@
             <option value="magnet">磁力链</option>
             <option value="comment_view">评论查看</option>
             <option value="download">下载</option>
+            <option value="seed_edit">编辑种子</option>
           </select>
           <button class="ghost small" @click="load">刷新</button>
         </div>
@@ -84,7 +85,7 @@ const msg = ref('')
 const msgType = ref('ok')
 function notify(t, type = 'ok') { msg.value = t; msgType.value = type }
 
-const TYPE_LABELS = { torrent: '种子', magnet: '磁力链', comment_view: '评论查看', download: '下载' }
+const TYPE_LABELS = { torrent: '种子', magnet: '磁力链', comment_view: '评论查看', download: '下载', seed_edit: '编辑种子' }
 function typeLabel(t) { return TYPE_LABELS[t] || t }
 function fmtTime(s) { return s ? s.replace('T', ' ').slice(0, 19) : '-' }
 function fmtSize(n) {

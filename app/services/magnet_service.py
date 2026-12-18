@@ -39,6 +39,22 @@ def _now() -> datetime:
     return datetime.now(timezone.utc).replace(tzinfo=None)
 
 
+def _dedupe_trackers(items) -> List[str]:
+    """去重并过滤，仅保留 http/https/udp 开头的 tracker。"""
+    out: List[str] = []
+    seen: set = set()
+    for it in items or []:
+        u = str(it or "").strip()
+        if not u:
+            continue
+        if not u.lower().startswith(("http://", "https://", "udp://")):
+            continue
+        if u not in seen:
+            seen.add(u)
+            out.append(u)
+    return out
+
+
 def peek_conversion_session() -> Optional["lt.session"]:
     return _session
 
@@ -106,7 +122,7 @@ def embed_trackers(data: bytes, effective: List[str]) -> bytes:
     return lt.bencode(dec)
 
 
-async def run_conversion(task_id: int) -> None:
+async def run_conversion(task_id: int, custom_trackers: Optional[List[str]] = None) -> None:
     if database.sessionmaker is None:
         return
     async with database.sessionmaker() as s:
@@ -118,6 +134,17 @@ async def run_conversion(task_id: int) -> None:
         task.status = "fetching"
         task.updated_at = _now()
         await s.commit()
+
+    custom_trackers = _dedupe_trackers(custom_trackers)
+
+    # 读取站点生效 trackers（获取元数据 + 生成 .torrent 时与自定义 tracker 合并去重）
+    try:
+        async with database.sessionmaker() as s:
+            site_effective = await tracker_service.get_effective_trackers(s)
+    except Exception:  # noqa: BLE001
+        site_effective = []
+    site_effective = _dedupe_trackers(site_effective)
+    merged_trackers = _dedupe_trackers(list(site_effective) + list(custom_trackers))
 
     ses = get_conversion_session()
     # 应用管理员保存的 DHT 配置
@@ -132,6 +159,10 @@ async def run_conversion(task_id: int) -> None:
     try:
         params = lt.parse_magnet_uri(magnet_uri)
         params.save_path = str(DOWNLOAD_DIR)
+        # 获取元数据阶段：把「站点生效 + 自定义」合并去重后的 tracker 加入 add_torrent_params.trackers
+        if merged_trackers:
+            existing = list(getattr(params, "trackers", []) or [])
+            params.trackers = _dedupe_trackers(existing + merged_trackers)
         handle = ses.add_torrent(params)
         ses.start_dht()  # 显式确保 DHT 已启动
 
@@ -148,13 +179,8 @@ async def run_conversion(task_id: int) -> None:
         ct = lt.create_torrent(ti)
         data = lt.bencode(ct.generate())
 
-        # 生效立即作用于所有任务：把当前所有启用来源的 tracker（去重）写入 announce / announce-list
-        try:
-            async with database.sessionmaker() as s:
-                effective = await tracker_service.get_effective_trackers(s)
-        except Exception:  # noqa: BLE001
-            effective = []
-        data = embed_trackers(data, effective)
+        # 生效立即作用于所有任务：把「站点生效 + 自定义」tracker（去重）写入 announce / announce-list
+        data = embed_trackers(data, merged_trackers)
 
         infohash = str(ti.info_hash())
         name = ti.name() or f"task_{task_id}"
@@ -186,8 +212,8 @@ async def run_conversion(task_id: int) -> None:
                 pass
 
 
-def spawn_conversion(task_id: int) -> None:
+def spawn_conversion(task_id: int, custom_trackers: Optional[List[str]] = None) -> None:
     """在当前事件循环中启动后台转换任务。"""
-    task = asyncio.create_task(run_conversion(task_id))
+    task = asyncio.create_task(run_conversion(task_id, custom_trackers))
     _background.add(task)
     task.add_done_callback(_background.discard)

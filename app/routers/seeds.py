@@ -286,6 +286,14 @@ async def update_torrent(torrent_id: int, payload: dict = Body(default_factory=d
         raise ApiError("没有需要更新的字段", status_code=400)
 
     t.updated_at = _now()
+    session.add(
+        Record(
+            user_id=user.id,
+            record_type="seed_edit",
+            title=f"编辑种子：{t.display_name}"[:250],
+            size_bytes=0,
+        )
+    )
     await session.commit()
     return JSONResponse({"ok": True, "message": "种子已更新", "torrent": _torrent_public(t)})
 
@@ -361,6 +369,14 @@ async def save_torrent(torrent_id: int, payload: dict = Body(default_factory=dic
     if result["info_hash"] != t.info_hash:
         t.info_hash = result["info_hash"]
     t.updated_at = _now()
+    session.add(
+        Record(
+            user_id=user.id,
+            record_type="seed_edit",
+            title=f"编辑种子：{t.display_name}"[:250],
+            size_bytes=0,
+        )
+    )
     await session.commit()
 
     result.pop("data", None)

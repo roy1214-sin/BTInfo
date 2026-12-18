@@ -4,6 +4,7 @@
       <div class="brand">BTInfo</div>
       <router-link to="/dashboard">工作台</router-link>
       <router-link to="/magnet">磁力链转种子</router-link>
+      <router-link to="/magnet-library">磁力链库</router-link>
       <router-link to="/torrents">种子库</router-link>
       <router-link to="/seed-edit">种子编辑</router-link>
       <router-link to="/myrecords">我的记录</router-link>
