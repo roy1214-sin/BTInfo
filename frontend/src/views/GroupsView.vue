@@ -3,7 +3,6 @@
     <h2 class="page-title">用户组管理</h2>
     <p class="page-sub">创建/删除组（内置组不可删）、编辑组配额、查看与调整成员</p>
 
-    <div v-if="msg" class="notice" :class="msgType">{{ msg }}</div>
 
     <div class="card">
       <h3>新建用户组</h3>
@@ -85,6 +84,7 @@
 <script setup>
 import { onMounted, reactive, ref } from 'vue'
 import { api } from '../api'
+import { showToast } from '../composables/useToast'
 import { bytesToMiB, mibToBytes, fmtQuota } from '../utils/quota'
 
 const QUOTA = [
@@ -102,7 +102,7 @@ const membersOf = ref(null)
 const members = ref([])
 const msg = ref('')
 const msgType = ref('ok')
-function notify(t, type = 'ok') { msg.value = t; msgType.value = type }
+function notify(t, type = 'ok') { showToast(t, type) }
 
 async function load() { try { groups.value = (await api.get('/admin/groups')).groups || [] } catch (e) { notify(e.message, 'err') } }
 

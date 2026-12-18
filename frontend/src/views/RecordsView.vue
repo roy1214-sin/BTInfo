@@ -3,7 +3,6 @@
     <h2 class="page-title">我的记录</h2>
     <p class="page-sub">查看并管理你的操作记录（删除记录始终允许，不消耗配额）</p>
 
-    <div v-if="msg" class="notice" :class="msgType">{{ msg }}</div>
 
     <div class="card">
       <h3>统计</h3>
@@ -66,6 +65,7 @@
 <script setup>
 import { computed, onMounted, ref } from 'vue'
 import { api } from '../api'
+import { showToast } from '../composables/useToast'
 
 const records = ref([])
 const typeFilter = ref('all')
@@ -83,7 +83,7 @@ const filteredRecords = computed(() => {
 })
 const msg = ref('')
 const msgType = ref('ok')
-function notify(t, type = 'ok') { msg.value = t; msgType.value = type }
+function notify(t, type = 'ok') { showToast(t, type) }
 
 const TYPE_LABELS = { torrent: '种子', magnet: '磁力链', comment_view: '评论查看', download: '下载', seed_edit: '编辑种子' }
 function typeLabel(t) { return TYPE_LABELS[t] || t }

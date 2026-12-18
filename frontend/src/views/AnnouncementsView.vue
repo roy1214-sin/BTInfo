@@ -3,7 +3,6 @@
     <h2 class="page-title">公告管理</h2>
     <p class="page-sub">横幅 / 弹窗各最多一条生效；同形态新公告替换旧公告</p>
 
-    <div v-if="msg" class="notice" :class="msgType">{{ msg }}</div>
 
     <div class="card">
       <h3>发布公告</h3>
@@ -44,13 +43,14 @@
 <script setup>
 import { onMounted, reactive, ref } from 'vue'
 import { api } from '../api'
+import { showToast } from '../composables/useToast'
 
 const list = ref([])
 const form = reactive({ kind: 'banner', title: '', content: '' })
 const editingId = ref(null)
 const msg = ref('')
 const msgType = ref('ok')
-function notify(t, type = 'ok') { msg.value = t; msgType.value = type }
+function notify(t, type = 'ok') { showToast(t, type) }
 
 async function load() { try { list.value = (await api.get('/admin/announcements')).announcements || [] } catch (e) { notify(e.message, 'err') } }
 function resetForm() { editingId.value = null; form.kind = 'banner'; form.title = ''; form.content = '' }

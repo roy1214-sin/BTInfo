@@ -8,7 +8,6 @@
       <router-link to="/torrents"><button class="ghost">返回种子库</button></router-link>
     </div>
 
-    <div v-if="msg" class="notice" :class="msgType">{{ msg }}</div>
 
     <div v-if="loading" class="card"><p class="muted">加载中…</p></div>
     <div v-else-if="!torrent" class="card"><p class="muted">未找到该种子或无权访问</p></div>
@@ -80,6 +79,7 @@
 import { onMounted, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import { api, getToken } from '../api'
+import { showToast } from '../composables/useToast'
 
 const route = useRoute()
 const id = route.params.id
@@ -93,7 +93,7 @@ const peers = ref({ active: false, peers: [], count: 0 })
 
 const msg = ref('')
 const msgType = ref('ok')
-function notify(t, type = 'ok') { msg.value = t; msgType.value = type }
+function notify(t, type = 'ok') { showToast(t, type) }
 
 function fmtTime(s) { return s ? s.replace('T', ' ').slice(0, 19) : '-' }
 function fmtSize(n) {

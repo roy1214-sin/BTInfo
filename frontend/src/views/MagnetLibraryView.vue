@@ -3,7 +3,6 @@
     <h2 class="page-title">磁力链库</h2>
     <p class="page-sub">统一查看你的磁力链条目（磁力转种子任务与导出的纯磁力链），可复制、下载与删除</p>
 
-    <div v-if="msg" class="notice" :class="msgType">{{ msg }}</div>
 
     <div class="card">
       <h3>磁力配额</h3>
@@ -47,13 +46,14 @@
 <script setup>
 import { computed, onMounted, ref } from 'vue'
 import { api, getToken } from '../api'
+import { showToast } from '../composables/useToast'
 
 const items = ref([])
 const magUsed = ref(0)
 const magLimit = ref(0)
 const msg = ref('')
 const msgType = ref('ok')
-function notify(t, type = 'ok') { msg.value = t; msgType.value = type }
+function notify(t, type = 'ok') { showToast(t, type) }
 
 const quotaText = computed(() => {
   if (Number(magLimit.value) <= 0) return magUsed.value + ' 条 / 无限制'

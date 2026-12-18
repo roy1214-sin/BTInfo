@@ -3,7 +3,6 @@
     <h2 class="page-title">用户管理</h2>
     <p class="page-sub">用户列表、搜索筛选、编辑（邮箱 / 密码 / 状态 / 用户组 / 配额）</p>
 
-    <div v-if="msg" class="notice" :class="msgType">{{ msg }}</div>
 
     <div class="card">
       <div class="row" style="margin-bottom:10px;">
@@ -69,6 +68,7 @@
 <script setup>
 import { computed, onMounted, reactive, ref } from 'vue'
 import { api } from '../api'
+import { showToast } from '../composables/useToast'
 import { mibToBytes } from '../utils/quota'
 
 const QUOTA = [
@@ -94,7 +94,7 @@ const filtered = computed(() => {
 function groupName(id) { const g = groups.value.find((x) => x.id === id); return g ? g.name : (id ?? '-') }
 function statusLabel(s) { return { normal: '正常', pending: '待审批', disabled: '禁用' }[s] || s }
 function statusClass(s) { return { normal: 'ok', pending: 'warn', disabled: 'off' }[s] || '' }
-function notify(t, type = 'ok') { msg.value = t; msgType.value = type }
+function notify(t, type = 'ok') { showToast(t, type) }
 
 async function load() {
   try {

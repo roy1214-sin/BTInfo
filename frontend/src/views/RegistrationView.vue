@@ -3,7 +3,6 @@
     <h2 class="page-title">注册管理</h2>
     <p class="page-sub">注册模式、待审批、邀请链接、验证码 / 邮箱验证开关</p>
 
-    <div v-if="msg" class="notice" :class="msgType">{{ msg }}</div>
 
     <div class="card">
       <h3>注册设置</h3>
@@ -90,6 +89,7 @@
 <script setup>
 import { onMounted, reactive, ref } from 'vue'
 import { api } from '../api'
+import { showToast } from '../composables/useToast'
 
 const reg = reactive({
   mode: 'closed', pending_approval_limit: '', invite_max_per_user: '', invite_max_per_group: '',
@@ -103,7 +103,7 @@ const savingReg = ref(false)
 const msg = ref('')
 const msgType = ref('info')
 
-function notify(t, type = 'ok') { msg.value = t; msgType.value = type }
+function notify(t, type = 'ok') { showToast(t, type) }
 
 function joinIds(v) { return Array.isArray(v) ? v.join(',') : (v || '') }
 function splitIds(s) {

@@ -3,7 +3,6 @@
     <h2 class="page-title">种子库</h2>
     <p class="page-sub">像网盘一样管理你的 .torrent 种子：文件夹分类、上传、搜索、批量操作与健康度查看</p>
 
-    <div v-if="msg" class="notice" :class="msgType">{{ msg }}</div>
 
     <div class="drive">
       <!-- 左侧文件夹栏 -->
@@ -260,6 +259,7 @@
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { api, getToken } from '../api'
+import { showToast } from '../composables/useToast'
 
 const router = useRouter()
 
@@ -293,7 +293,7 @@ const moveBusy = ref(false)
 
 const msg = ref('')
 const msgType = ref('ok')
-function notify(t, type = 'ok') { msg.value = t; msgType.value = type }
+function notify(t, type = 'ok') { showToast(t, type) }
 
 function fmtTime(s) { return s ? s.replace('T', ' ').slice(0, 19) : '-' }
 function fmtSize(n) {

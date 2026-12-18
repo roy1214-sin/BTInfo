@@ -3,7 +3,6 @@
     <h2 class="page-title">种子编辑</h2>
     <p class="page-sub">选择你的种子，编辑显示名、Tracker、文件改名与排序，预览 infohash 变更后保存</p>
 
-    <div v-if="msg" class="notice" :class="msgType">{{ msg }}</div>
 
     <div class="card">
       <h3>选择种子</h3>
@@ -127,6 +126,7 @@
 import { computed, onMounted, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import { api } from '../api'
+import { showToast } from '../composables/useToast'
 
 const route = useRoute()
 
@@ -149,7 +149,7 @@ const recordedMagnet = ref('')
 
 const msg = ref('')
 const msgType = ref('ok')
-function notify(t, type = 'ok') { msg.value = t; msgType.value = type }
+function notify(t, type = 'ok') { showToast(t, type) }
 
 function shortHash(h) { return h ? (h.slice(0, 12) + '…') : '—' }
 function fmtSize(n) {

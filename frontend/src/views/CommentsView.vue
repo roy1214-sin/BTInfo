@@ -3,7 +3,6 @@
     <h2 class="page-title">评论查看</h2>
     <p class="page-sub">输入 40 位十六进制 infohash，通过反代在下方内嵌展示评论页</p>
 
-    <div v-if="msg" class="notice" :class="msgType">{{ msg }}</div>
 
     <div class="card">
       <div class="row">
@@ -30,6 +29,7 @@
 <script setup>
 import { computed, ref } from 'vue'
 import { getToken } from '../api'
+import { showToast } from '../composables/useToast'
 
 const infohash = ref('')
 const src = ref('')
@@ -38,7 +38,7 @@ const msgType = ref('ok')
 
 const valid = computed(() => /^[0-9a-fA-F]{40}$/.test(infohash.value.trim()))
 
-function notify(t, type = 'ok') { msg.value = t; msgType.value = type }
+function notify(t, type = 'ok') { showToast(t, type) }
 
 function build() {
   const ih = infohash.value.trim().toLowerCase()

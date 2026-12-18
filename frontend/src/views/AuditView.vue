@@ -3,7 +3,6 @@
     <h2 class="page-title">审计日志</h2>
     <p class="page-sub">只读：操作者 / 操作类型 / 目标对象 / 时间</p>
 
-    <div v-if="msg" class="notice" :class="msgType">{{ msg }}</div>
 
     <div class="card">
       <div class="row" style="justify-content:space-between;margin-bottom:10px;">
@@ -32,12 +31,13 @@
 <script setup>
 import { onMounted, ref } from 'vue'
 import { api } from '../api'
+import { showToast } from '../composables/useToast'
 const logs = ref([])
 const msg = ref('')
 const msgType = ref('ok')
 async function load() {
   try { logs.value = (await api.get('/admin/audit-logs')).logs || [] }
-  catch (e) { msg.value = e.message; msgType.value = 'err' }
+  catch (e) { showToast(e.message, 'err') }
 }
 onMounted(load)
 </script>

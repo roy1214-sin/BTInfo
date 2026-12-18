@@ -3,7 +3,6 @@
     <h2 class="page-title">配额配置</h2>
     <p class="page-sub">默认配额、按用户组配额、评论查看失败扣次策略的每用户/用户组配置</p>
 
-    <div v-if="msg" class="notice" :class="msgType">{{ msg }}</div>
 
     <div class="card">
       <h3>用户组配额（含默认：内置普通用户组）</h3>
@@ -59,13 +58,14 @@
 <script setup>
 import { onMounted, ref } from 'vue'
 import { api } from '../api'
+import { showToast } from '../composables/useToast'
 import { bytesToMiB, mibToBytes } from '../utils/quota'
 
 const groups = ref([])
 const users = ref([])
 const msg = ref('')
 const msgType = ref('ok')
-function notify(t, type = 'ok') { msg.value = t; msgType.value = type }
+function notify(t, type = 'ok') { showToast(t, type) }
 function groupName(id) { const g = groups.value.find((x) => x.id === id); return g ? g.name : (id ?? '-') }
 function numOrNull(v) { return v === '' || v === null || v === undefined ? null : Number(v) }
 

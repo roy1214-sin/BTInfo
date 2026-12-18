@@ -3,7 +3,6 @@
     <h2 class="page-title">磁力链转种子</h2>
     <p class="page-sub">提交磁力链由后台转换为 .torrent；转换中每 3 秒自动轮询</p>
 
-    <div v-if="msg" class="notice" :class="msgType">{{ msg }}</div>
 
     <div class="card">
       <h3>提交磁力链</h3>
@@ -89,6 +88,7 @@
 <script setup>
 import { computed, onMounted, onUnmounted, reactive, ref } from 'vue'
 import { api, getToken } from '../api'
+import { showToast } from '../composables/useToast'
 
 const tasks = ref([])
 const statusFilter = ref('all')
@@ -126,7 +126,7 @@ async function copyMagnet(t) {
   catch (e) { notify('复制失败：' + e.message, 'err') }
 }
 
-function notify(t, type = 'ok') { msg.value = t; msgType.value = type }
+function notify(t, type = 'ok') { showToast(t, type) }
 function parseTrackers(text) {
   return (text || '').split('\n').map((x) => x.trim()).filter(Boolean)
 }

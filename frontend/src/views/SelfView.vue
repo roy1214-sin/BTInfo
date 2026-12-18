@@ -3,7 +3,6 @@
     <h2 class="page-title">管理员自身</h2>
     <p class="page-sub">修改自己的邮箱 / 密码，查看配额</p>
 
-    <div v-if="msg" class="notice" :class="msgType">{{ msg }}</div>
 
     <div class="card">
       <h3>账号信息</h3>
@@ -30,6 +29,7 @@
 <script setup>
 import { computed, onMounted, reactive, ref } from 'vue'
 import { api } from '../api'
+import { showToast } from '../composables/useToast'
 import { auth } from '../store'
 
 const me = reactive({ id: null, username: '' })
@@ -76,17 +76,17 @@ async function load() {
     const d = await api.get('/auth/me')
     me.id = d.user.id; me.username = d.user.username; form.email = d.user.email
     quota.value = d.quota
-  } catch (e) { msg.value = e.message; msgType.value = 'err' }
+  } catch (e) { showToast(e.message, 'err') }
 }
 async function save() {
   const body = { email: form.email }
   if (form.password) body.password = form.password
   try {
     await api.put(`/admin/users/${me.id}`, body)
-    msg.value = '账号信息已更新'; msgType.value = 'ok'; form.password = ''
+    showToast('账号信息已更新', 'ok'); form.password = ''
     if (auth.user) auth.user.email = form.email
     await load()
-  } catch (e) { msg.value = e.message; msgType.value = 'err' }
+  } catch (e) { showToast(e.message, 'err') }
 }
 onMounted(load)
 </script>

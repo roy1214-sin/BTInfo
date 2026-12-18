@@ -3,7 +3,6 @@
     <h2 class="page-title">系统配置</h2>
     <p class="page-sub">SMTP、评论模板、Tracker 多来源、DHT 分层配置</p>
 
-    <div v-if="msg" class="notice" :class="msgType">{{ msg }}</div>
 
     <div class="card">
       <h3>SMTP 参数</h3>
@@ -25,7 +24,6 @@
         <button @click="saveComment">保存模板</button>
         <button class="ghost" @click="testComment">测试代理</button>
       </div>
-      <div v-if="testResult" class="notice" :class="testResult.ok ? 'ok' : 'err'">{{ testResult.message }}</div>
     </div>
 
     <div class="card">
@@ -172,6 +170,7 @@
 <script setup>
 import { onMounted, reactive, ref } from 'vue'
 import { api } from '../api'
+import { showToast } from '../composables/useToast'
 
 const smtp = reactive({ host: '', port: '', user: '', from_addr: '', use_tls: true, password: '' })
 const comment = reactive({ url_template: '' })
@@ -189,10 +188,9 @@ const dhtGroups = ref([])
 const dhtValues = reactive({})
 const magnet = reactive({ timeout_seconds: 120 })
 const netw = reactive({ force_tcp: false, protocol_encryption: false, auto_retry: false, retry_count: 2, adaptive_timeout: false })
-const testResult = ref(null)
 const msg = ref('')
 const msgType = ref('ok')
-function notify(t, type = 'ok') { msg.value = t; msgType.value = type }
+function notify(t, type = 'ok') { showToast(t, type) }
 function fmtTime(s) { return s ? s.replace('T', ' ').slice(0, 19) : '-' }
 function typeLabel(t) { return { url: 'URL', manual: '手动', file: '文件', builtin: '内置' }[t] || t }
 function formatLabel(f) { return { lines: '每行一个', comma: '逗号分隔', json: 'JSON 数组' }[f] || f }
@@ -277,12 +275,11 @@ async function saveComment() {
   catch (e) { notify(e.message, 'err') }
 }
 async function testComment() {
-  testResult.value = null
   try {
     const r = await api.post('/admin/comment-settings/test', { url_template: comment.url_template })
-    testResult.value = { ok: !!r.ok, message: r.message || (r.ok ? '代理成功' : '代理失败') }
+    showToast(r.message || (r.ok ? '代理成功' : '代理失败'), r.ok ? 'ok' : 'err')
   } catch (e) {
-    testResult.value = { ok: false, message: '测试失败：' + e.message }
+    showToast('测试失败：' + e.message, 'err')
   }
 }
 
