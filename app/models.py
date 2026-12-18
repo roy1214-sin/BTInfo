@@ -243,3 +243,16 @@ class Announcement(Base):
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False, index=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=_now, nullable=False)
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=_now, nullable=False)
+
+
+class DhtBootstrap(Base):
+    """DHT bootstrap 节点：可自定义增删改启停；内置节点（builtin=True）不可删除，仅可停用。"""
+
+    __tablename__ = "dht_bootstraps"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    node: Mapped[str] = mapped_column(String(255), unique=True, nullable=False, index=True)
+    source: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
+    enabled: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    builtin: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=_now, nullable=False)

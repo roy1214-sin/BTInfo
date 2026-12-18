@@ -22,7 +22,7 @@ import libtorrent as lt
 
 from ..db import database
 from ..models import MagnetTask
-from . import dht_service, settings_service, tracker_service
+from . import dht_bootstrap_service, dht_service, settings_service, tracker_service
 
 log = logging.getLogger("btinfo.magnet")
 
@@ -306,6 +306,26 @@ async def _apply_dht(ses: "lt.session") -> None:
         pass
 
 
+async def _apply_dht_bootstraps(ses: "lt.session") -> None:
+    """把后台所有 enabled 的 DHT bootstrap 节点应用到会话。
+
+    拼成逗号分隔的 ``dht_bootstrap_nodes`` 后 apply_settings 并 start_dht()；
+    若没有任何启用节点，则不设置（沿用 libtorrent 内置默认）。
+    """
+    try:
+        async with database.sessionmaker() as s:
+            nodes = await dht_bootstrap_service.get_enabled_nodes(s)
+    except Exception:  # noqa: BLE001
+        return
+    if not nodes:
+        return
+    try:
+        ses.apply_settings({"dht_bootstrap_nodes": ",".join(nodes)})
+        ses.start_dht()
+    except Exception:  # noqa: BLE001
+        pass
+
+
 async def run_conversion(task_id: int, custom_trackers: Optional[List[str]] = None) -> None:
     if database.sessionmaker is None:
         return
@@ -336,6 +356,8 @@ async def run_conversion(task_id: int, custom_trackers: Optional[List[str]] = No
     ses = get_conversion_session()
     # 应用管理员保存的 DHT 配置
     await _apply_dht(ses)
+    # 应用后台 DHT bootstrap 节点（为空则沿用内置默认）
+    await _apply_dht_bootstraps(ses)
     # 应用 force_tcp / protocol_encryption（关闭时不改动会话）
     apply_network_settings(ses, net)
 
@@ -384,6 +406,7 @@ async def run_conversion(task_id: int, custom_trackers: Optional[List[str]] = No
             # 重试前：若会话在期间被重建，则重新取得当前会话并重新应用配置
             ses = get_conversion_session()
             await _apply_dht(ses)
+            await _apply_dht_bootstraps(ses)
             apply_network_settings(ses, net)
 
     await _fail(task_id, last_message)

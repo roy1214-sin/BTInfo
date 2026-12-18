@@ -107,6 +107,31 @@
     </div>
 
     <div class="card">
+      <h3>DHT Bootstrap 节点</h3>
+      <p class="muted" style="font-size:12px;">所有<b>启用</b>节点在磁力链→种子转换时合并为 dht_bootstrap_nodes 应用到会话；内置节点（标「内置」）不可删除，仅可停用。</p>
+      <div class="row" style="margin-bottom:8px;">
+        <div class="field" style="flex:1;"><label>新增节点（host:port）</label><input v-model="newBoot.node" placeholder="router.bittorrent.com:6881" /></div>
+        <label class="tag"><input type="checkbox" v-model="newBoot.enabled" style="width:auto;margin-right:6px;" />启用</label>
+        <button @click="createBoot">添加节点</button>
+      </div>
+      <table v-if="bootstraps.length">
+        <thead><tr><th>节点</th><th>来源</th><th>启用</th><th>操作</th></tr></thead>
+        <tbody>
+          <tr v-for="b in bootstraps" :key="b.id">
+            <td>{{ b.node }} <span v-if="b.builtin" class="tag">内置</span></td>
+            <td><span class="tag">{{ b.source || '-' }}</span></td>
+            <td><input type="checkbox" :checked="b.enabled" @change="toggleBoot(b)" style="width:auto;" /></td>
+            <td>
+              <button class="small ghost" @click="editBoot(b)">编辑</button>
+              <button class="small danger" :disabled="b.builtin" :title="b.builtin ? '内置节点不可删除，仅可停用' : ''" @click="deleteBoot(b)">删除</button>
+            </td>
+          </tr>
+        </tbody>
+      </table>
+      <p v-else class="muted">暂无 DHT Bootstrap 节点。</p>
+    </div>
+
+    <div class="card">
       <h3>DHT 分层配置</h3>
       <details v-for="g in dhtGroups" :key="g.key" class="group" :open="g.expanded">
         <summary>{{ g.title }}（{{ g.fields.length }} 项）</summary>
@@ -153,6 +178,8 @@ const comment = reactive({ url_template: '' })
 const tracker = reactive({ refresh_interval: 86400 })
 const sources = ref([])
 const effectiveCount = ref(0)
+const bootstraps = ref([])
+const newBoot = reactive({ node: '', enabled: true })
 const newSrc = reactive({ name: '', source_type: 'manual', content: '', parse_format: 'lines', enabled: true })
 const importFile = ref(null)
 const importName = ref('')
@@ -167,7 +194,7 @@ const msg = ref('')
 const msgType = ref('ok')
 function notify(t, type = 'ok') { msg.value = t; msgType.value = type }
 function fmtTime(s) { return s ? s.replace('T', ' ').slice(0, 19) : '-' }
-function typeLabel(t) { return { url: 'URL', manual: '手动', file: '文件' }[t] || t }
+function typeLabel(t) { return { url: 'URL', manual: '手动', file: '文件', builtin: '内置' }[t] || t }
 function formatLabel(f) { return { lines: '每行一个', comma: '逗号分隔', json: 'JSON 数组' }[f] || f }
 
 async function load() {
@@ -179,6 +206,7 @@ async function load() {
     const tr = (await api.get('/admin/tracker-config')).settings
     tracker.refresh_interval = tr.refresh_interval ?? 86400
     await loadSources()
+    await loadBootstraps()
     const dht = (await api.get('/admin/dht-config')).config
     dhtGroups.value = dht.groups
     for (const g of dht.groups) for (const f of g.fields) dhtValues[f.name] = f.value
@@ -191,6 +219,49 @@ async function loadSources() {
   const d = await api.get('/admin/tracker-sources')
   sources.value = d.sources || []
   effectiveCount.value = d.effective_count || 0
+}
+
+async function loadBootstraps() {
+  const d = await api.get('/admin/dht-bootstraps')
+  bootstraps.value = d.bootstraps || []
+}
+
+async function createBoot() {
+  if (!newBoot.node.trim()) { notify('节点不能为空', 'err'); return }
+  try {
+    await api.post('/admin/dht-bootstraps', { node: newBoot.node.trim(), enabled: newBoot.enabled })
+    notify('DHT Bootstrap 节点已添加')
+    newBoot.node = ''
+    await loadBootstraps()
+  } catch (e) { notify(e.message, 'err') }
+}
+
+async function toggleBoot(b) {
+  try {
+    await api.patch('/admin/dht-bootstraps/' + b.id, { enabled: !b.enabled })
+    await loadBootstraps()
+    notify('节点已' + (!b.enabled ? '启用' : '停用'))
+  } catch (e) { notify(e.message, 'err') }
+}
+
+async function editBoot(b) {
+  const node = prompt('节点（host:port）：', b.node)
+  if (node === null) return
+  try {
+    await api.patch('/admin/dht-bootstraps/' + b.id, { node: node.trim() })
+    notify('节点已更新')
+    await loadBootstraps()
+  } catch (e) { notify(e.message, 'err') }
+}
+
+async function deleteBoot(b) {
+  if (b.builtin) { notify('内置节点不可删除，仅可停用', 'err'); return }
+  if (!confirm('确定删除节点「' + b.node + '」？')) return
+  try {
+    await api.del('/admin/dht-bootstraps/' + b.id)
+    notify('节点已删除')
+    await loadBootstraps()
+  } catch (e) { notify(e.message, 'err') }
 }
 
 async function saveSmtp() {

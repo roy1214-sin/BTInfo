@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from . import models  # noqa: F401  确保 ORM 模型注册到 Base.metadata
 from .db import database
-from .services import group_service, settings_service
+from .services import dht_bootstrap_service, group_service, settings_service, tracker_service
 
 
 async def ensure_schema_and_seed() -> None:
@@ -27,5 +27,8 @@ async def ensure_schema_and_seed() -> None:
             existing = await settings_service.get_setting(session, key, default=None)
             if existing is None and key in settings_service.DEFAULTS:
                 await settings_service.set_setting(session, key, settings_service.DEFAULTS[key])
+        # 内置默认：公共 trackers 来源 + DHT bootstrap 节点（幂等、按值去重，开箱即用）
+        await tracker_service.ensure_builtin_trackers(session)
+        await dht_bootstrap_service.ensure_builtin_bootstraps(session)
         await session.commit()
     return ids

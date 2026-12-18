@@ -11,7 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from ..deps import get_current_admin, get_db
 from ..errors import ApiError, NotFoundError
 from ..models import TrackerSource, User
-from ..services import audit_service, dht_service, settings_service, tracker_service
+from ..services import audit_service, dht_bootstrap_service, dht_service, settings_service, tracker_service
 
 router = APIRouter(prefix="/admin", tags=["admin-system"])
 
@@ -337,3 +337,48 @@ async def update_dht_config(payload: dict = Body(default_factory=dict), session:
     audit_service.add_log(session, admin, "update_dht_config", "config", "dht", str(payload))
     await session.commit()
     return JSONResponse({"ok": True, "message": "DHT 配置已更新并应用到会话", "values": effective})
+
+
+# --------------------------------------------------------------- DHT Bootstrap 节点
+@router.get("/dht-bootstraps")
+async def list_dht_bootstraps(session: AsyncSession = Depends(get_db), admin: User = Depends(get_current_admin)) -> JSONResponse:
+    rows = await dht_bootstrap_service.list_bootstraps(session)
+    return JSONResponse({
+        "ok": True,
+        "count": len(rows),
+        "bootstraps": [dht_bootstrap_service.public(r) for r in rows],
+    })
+
+
+@router.post("/dht-bootstraps")
+async def create_dht_bootstrap(payload: dict = Body(default_factory=dict), session: AsyncSession = Depends(get_db), admin: User = Depends(get_current_admin)) -> JSONResponse:
+    row = await dht_bootstrap_service.create_bootstrap(
+        session,
+        node=payload.get("node"),
+        enabled=bool(payload.get("enabled", True)),
+    )
+    audit_service.add_log(session, admin, "dht_bootstrap_create", "dht_bootstrap", str(row.id), row.node)
+    await session.commit()
+    return JSONResponse({"ok": True, "message": "DHT Bootstrap 节点已新增", "bootstrap": dht_bootstrap_service.public(row)})
+
+
+@router.patch("/dht-bootstraps/{bootstrap_id}")
+async def update_dht_bootstrap(bootstrap_id: int, payload: dict = Body(default_factory=dict), session: AsyncSession = Depends(get_db), admin: User = Depends(get_current_admin)) -> JSONResponse:
+    row = await dht_bootstrap_service.get_bootstrap(session, bootstrap_id)
+    if row is None:
+        raise NotFoundError("DHT Bootstrap 节点不存在")
+    await dht_bootstrap_service.update_bootstrap(session, row, payload)
+    audit_service.add_log(session, admin, "dht_bootstrap_update", "dht_bootstrap", str(row.id), str(payload))
+    await session.commit()
+    return JSONResponse({"ok": True, "message": "DHT Bootstrap 节点已更新", "bootstrap": dht_bootstrap_service.public(row)})
+
+
+@router.delete("/dht-bootstraps/{bootstrap_id}")
+async def delete_dht_bootstrap(bootstrap_id: int, session: AsyncSession = Depends(get_db), admin: User = Depends(get_current_admin)) -> JSONResponse:
+    row = await dht_bootstrap_service.get_bootstrap(session, bootstrap_id)
+    if row is None:
+        raise NotFoundError("DHT Bootstrap 节点不存在")
+    await dht_bootstrap_service.delete_bootstrap(session, row)
+    audit_service.add_log(session, admin, "dht_bootstrap_delete", "dht_bootstrap", str(bootstrap_id), "")
+    await session.commit()
+    return JSONResponse({"ok": True, "message": "DHT Bootstrap 节点已删除"})

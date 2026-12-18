@@ -25,6 +25,19 @@ VALID_FORMATS = ("lines", "comma", "json")
 VALID_SOURCE_TYPES = ("url", "manual", "file")
 _scheduler = None
 
+# 内置默认公共 trackers（开箱即用，幂等种入，按 url 去重）
+BUILTIN_TRACKERS: List[str] = [
+    "udp://tracker.opentrackr.org:1337/announce",
+    "udp://open.demonii.com:1337/announce",
+    "udp://tracker.openbittorrent.com:6969/announce",
+    "udp://exodus.desync.com:6969/announce",
+    "udp://tracker.torrent.eu.org:451/announce",
+    "https://tracker.tamersunion.org:443/announce",
+    "udp://open.stealth.si:80/announce",
+    "udp://tracker.dler.org:6969/announce",
+]
+BUILTIN_TRACKER_SOURCE_NAME = "内置公共 Tracker"
+
 
 def _now() -> datetime:
     return datetime.now(timezone.utc).replace(tzinfo=None)
@@ -76,6 +89,7 @@ def source_public(s: TrackerSource, with_trackers: bool = False) -> Dict[str, An
         "content": s.content,
         "parse_format": s.parse_format,
         "enabled": bool(s.enabled),
+        "builtin": s.source_type == "builtin",
         "tracker_count": len(trackers),
         "last_refresh_at": s.last_refresh_at.isoformat() if s.last_refresh_at else None,
         "last_refresh_status": s.last_refresh_status,
@@ -115,6 +129,61 @@ async def ensure_legacy_source(session: AsyncSession) -> None:
     )
     session.add(src)
     await session.flush()
+
+
+async def ensure_builtin_trackers(session: AsyncSession) -> int:
+    """幂等种入内置公共 tracker：作为一条 source_type='builtin' 的来源。
+
+    按 url 去重：已在任何来源中出现的 tracker 不再重复加入；来源/条目已存在则跳过。
+    种入后重建生效集合，保证内置 tracker 立刻可见、启用。返回本次新增的 tracker 数。
+    """
+    sources = await list_sources(session)
+    existing_urls: set = set()
+    builtin: Optional[TrackerSource] = None
+    for s in sources:
+        if s.source_type == "builtin":
+            builtin = s
+        try:
+            lst = json.loads(s.trackers_json or "[]")
+        except (ValueError, TypeError):
+            lst = []
+        if not isinstance(lst, list):
+            lst = []
+        for u in lst:
+            u = str(u).strip()
+            if u:
+                existing_urls.add(u)
+
+    if builtin is None:
+        builtin = TrackerSource(
+            name=BUILTIN_TRACKER_SOURCE_NAME,
+            source_type="builtin",
+            content="",
+            parse_format="lines",
+            enabled=True,
+            trackers_json="[]",
+        )
+        session.add(builtin)
+        await session.flush()
+        builtin_list: List[str] = []
+    else:
+        try:
+            builtin_list = json.loads(builtin.trackers_json or "[]")
+        except (ValueError, TypeError):
+            builtin_list = []
+        if not isinstance(builtin_list, list):
+            builtin_list = []
+        builtin_list = [str(u).strip() for u in builtin_list if str(u).strip()]
+
+    added = [u for u in BUILTIN_TRACKERS if u not in existing_urls]
+    if added:
+        builtin_list.extend(added)
+        builtin.trackers_json = json.dumps(builtin_list, ensure_ascii=False)
+        builtin.content = "\n".join(builtin_list)
+        builtin.updated_at = _now()
+        await session.flush()
+    await rebuild_effective(session)
+    return len(added)
 
 
 # --------------------------------------------------------------- 解析 / 刷新
